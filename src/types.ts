@@ -32,6 +32,17 @@ export interface NavIndex {
   gone?: string[];
 }
 
+export interface ChartMetaEntry {
+  const5key?: number;
+  twistTags?: string[];
+  twistSec?: number;
+}
+
+export interface EstimatedPositions {
+  series: string[];
+  levels: Record<string, string[]>;
+}
+
 export interface FinderData {
   alias: Record<string, string>;
   catSongs: Record<string, string[]>;
@@ -47,6 +58,9 @@ export interface FinderData {
   seriesSongs: Record<string, FinderEntry[]>;
   seriesTotals: Record<string, PositionSet>;
   tiles: Array<{ name: string; ch: string; locked: boolean }>;
+  chartsOf?: Record<string, string[]>;
+  estimated?: EstimatedPositions;
+  chartMeta?: Record<string, Record<string, ChartMetaEntry>>;
 }
 
 export interface PublicContract {

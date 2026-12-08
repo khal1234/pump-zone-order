@@ -64,9 +64,22 @@ check("premium-only song cannot leak through static categories", appSource.inclu
 check("NEW TUNES mirrors latest series", contract.finder.categoryMirrors?.["NEW TUNES"] === "PHOENIX 2" && appSource.includes("finder.categoryMirrors"));
 const p2 = contract.finder.seriesSongs["PHOENIX 2"];
 const expectedP2 = (filter) => p2.filter((entry) => entry.f[filter]).map((entry) => `${entry.f[filter]}:${entry.t}`);
-// 2026-10-16 닉2 2차 신곡 6곡(그중 피살리스 프리미엄) — 노멀 22→27 · 프리미엄 25→31
-check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 27 && expectedP2("normal").at(-1) === "27:슈퍼☆하라구로☆팝");
-check("NEW TUNES premium equals PHOENIX 2 premium", expectedP2("all").length === 31 && expectedP2("all").at(-1) === "31:슈퍼☆하라구로☆팝");
+// 2026-11-24 닉2 3차 신곡 11곡 반영 — 노멀 27→37 · 프리미엄 31→42
+check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 37 && expectedP2("normal").at(-1) === "37:슈퍼☆하라구로☆팝");
+check("NEW TUNES premium equals PHOENIX 2 premium", expectedP2("all").length === 42 && expectedP2("all").at(-1) === "42:슈퍼☆하라구로☆팝");
+// 공개 안전 메타 확장: estimated · chartMeta · 3D 뷰어 딥링크 · 최단 이동 배지
+check("public estimated positions present and clean",
+  Array.isArray(contract.finder.estimated?.series) && contract.finder.estimated.series.length > 0
+  && typeof contract.finder.estimated?.levels === "object" && Object.keys(contract.finder.estimated.levels).length > 0);
+const metaEntries = Object.values(contract.finder.chartMeta ?? {}).flatMap((songMeta) => Object.values(songMeta));
+check("public chartMeta has const5key, twistTags, and twistSec",
+  metaEntries.length > 0
+  && metaEntries.some((m) => typeof m.const5key === "number")
+  && metaEntries.some((m) => Array.isArray(m.twistTags) && m.twistTags.length > 0)
+  && metaEntries.some((m) => typeof m.twistSec === "number" && m.twistSec >= 0));
+check("UI renders move badges, estimated badges, and 3D viewer deeplinks",
+  appSource.includes("function ringMove") && appSource.includes("추정 위치")
+  && appSource.includes("viewerDeepLink") && appSource.includes('"twist"') && appSource.includes("stage.html"));
 check("sparse category positions stay absolute", appSource.includes("function categoryEntries") && appSource.includes("position: category.pos") && appSource.includes("곳 확인 · 전체"));
 check("difficulty browser uses physical folded channels", appSource.includes('finder.subs["DIFFICULTY ZONE SINGLE"]') && appSource.includes("function levelLabel") && appSource.includes("seenLevelChannels"));
 const physicalLevels = new Set([

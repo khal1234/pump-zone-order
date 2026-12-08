@@ -91,6 +91,48 @@ function chartLabels(charts: string[], folds: Record<string, string>): string[] 
   return [...new Set(charts.map((chart) => levelLabel(folds[chart] ?? chart, folds)))];
 }
 
+function ringMove(from: number, to: number, total: number): { n: number; dir: "←" | "→" | "" } {
+  if (!from || !to || !total) return { n: 0, dir: "" };
+  const fwd = (((to - from) % total) + total) % total;
+  const back = total - fwd;
+  if (fwd === 0) return { n: 0, dir: "" };
+  return fwd <= back ? { n: fwd, dir: "→" } : { n: back, dir: "←" };
+}
+
+function isEstimatedPosition(contract: PublicContract, kind: LocationItem["kind"] | "channel", title: string, listKey: string): boolean {
+  const est = contract.finder.estimated;
+  if (!est) return false;
+  if (kind === "series") return est.series.includes(title);
+  if (kind === "category" && contract.finder.categoryMirrors?.[listKey]) return est.series.includes(title);
+  if (kind === "level") {
+    const folded = contract.navIndex.levelFold?.[listKey] ?? listKey;
+    return Boolean(est.levels[title]?.includes(folded) || est.levels[title]?.includes(listKey));
+  }
+  return false;
+}
+
+function viewerBaseUrl(): string {
+  try {
+    const override = new URLSearchParams(location.search).get("viewer") || localStorage.getItem("pump-zone-viewer-url");
+    if (override) return override;
+  } catch { /* 저장 불가 환경 무시 */ }
+  if (typeof location !== "undefined" && (location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
+    return "http://127.0.0.1:8765/stage.html";
+  }
+  return "https://piu-3d-viewer.vercel.app/stage.html";
+}
+
+function viewerDeepLink(title: string, chart: string, t: string | number = "twist"): string {
+  const params = new URLSearchParams({ song: title, chart, t: String(t) });
+  return `${viewerBaseUrl()}?${params.toString()}`;
+}
+
+function formatTwistSec(sec?: number): string {
+  if (sec === undefined || !Number.isFinite(sec)) return "";
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function locationsFor(contract: PublicContract, title: string, filter: FilterKey): LocationItem[] {
   const nav = contract.navIndex;
   const items: LocationItem[] = [];
@@ -655,7 +697,13 @@ function SearchResults({ query, results, contract, filter, mode, hearts, onChoos
           <span className="result-main"><strong>{result.title}</strong><small>{charts.join(" · ") || "전용 채널 곡"}</small></span>
           {/* 10-16 «우측에 숫자 말고 시리즈랑 곡 위치만 · 총 곡수 말고 · 길이가 안 되면 2줄도 돼» */}
           {/* 11-14 점검 — 지금 조건에서 못 고르는 곡은 «위치 확인» 대신 까닭(하트 N개부터 · 프리미엄 전용) */}
-          {(() => { const series = locations.find((item) => item.kind === "series"); const why = locations.length ? null : unavailable(contract, result.title, mode, hearts); return <span className="result-route series">{series ? <><small>{series.label}</small><b>{series.position}</b></> : why ? <small className="why">{unavailableShort(why)}</small> : <small>번호 보기</small>}</span>; })()}
+          {(() => {
+            const series = locations.find((item) => item.kind === "series");
+            const why = locations.length ? null : unavailable(contract, result.title, mode, hearts);
+            const mv = series ? ringMove(1, series.position, series.total) : { n: 0, dir: "" as const };
+            const est = series ? isEstimatedPosition(contract, "series", result.title, series.listKey) : false;
+            return <span className="result-route series">{series ? <><small>{series.label}</small><b>{series.position}</b>{mv.n > 0 && <em className="move-badge">{mv.dir} {mv.n}칸</em>}{est && <em className="est-badge">추정 위치</em>}</> : why ? <small className="why">{unavailableShort(why)}</small> : <small>번호 보기</small>}</span>;
+          })()}
           <span className="arrow">→</span>
         </button>;
       })}</div>}
@@ -674,6 +722,11 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
     { label: "모드", items: locations.filter((item) => item.sublabel === "게임 모드") },
   ].filter((group) => group.items.length > 0);
 
+  const charts = contract.navIndex.chartsOf[title] ?? contract.finder.chartsOf?.[title] ?? [];
+  const folds = contract.navIndex.levelFold ?? {};
+  const chartMeta = contract.finder.chartMeta?.[title];
+  const isSeriesEst = Boolean(contract.finder.estimated?.series.includes(title));
+
   async function share() {
     const url = `${location.origin}${location.pathname}?song=${encodeURIComponent(title)}`;
     if (navigator.share) await navigator.share({ title: `${title} 위치`, url });
@@ -685,8 +738,25 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
     {/* 10-16 «14 15 16 찾는 곡 줄 빼 · 위아래 여백 최대한 줄이고 · 결과로 밑에 위치 · 그 밑에 싱글 더블» */}
     <div className="detail-head">
       <div className="detail-bar"><button className="back-button" onClick={onBack}><Icon name="back" /> 결과로</button><button className="share-button" onClick={() => void share()}><Icon name="share" /> 공유</button></div>
-      <h2>{title}</h2>
+      <h2>{title}{isSeriesEst && <span className="est-badge title-est">추정 위치</span>}</h2>
     </div>
+    {charts.length > 0 && <div className="chart-pills-bar" aria-label="채보 및 3D 뷰어 바로가기">
+      {charts.map((chart) => {
+        const modeChar = chart.startsWith("S") ? "S" : chart.startsWith("D") ? "D" : "C";
+        const display = levelLabel(folds[chart] ?? chart, folds);
+        const meta = chartMeta?.[chart];
+        if (modeChar === "C") {
+          return <span key={chart} className="chart-pill coop" data-mode="C"><b>{display}</b></span>;
+        }
+        return <a key={chart} className="chart-pill" data-mode={modeChar} href={viewerDeepLink(title, chart, "twist")} target="_blank" rel="noopener noreferrer" title={`3D 뷰어에서 ${display} 열기${meta?.twistSec !== undefined ? ` (첫 틀기 ${formatTwistSec(meta.twistSec)})` : ""}`}>
+          <b>{display}</b>
+          {meta?.const5key !== undefined && <small className="c5k">{meta.const5key}</small>}
+          {meta?.twistTags?.length ? <small className="tw-tag">{meta.twistTags[0]}</small> : null}
+          {meta?.twistSec !== undefined && <small className="tw-sec">{formatTwistSec(meta.twistSec)}</small>}
+          <i className="p3d">3D</i>
+        </a>;
+      })}
+    </div>}
     {locations.length ? <>
       {/* 10-16 «14 15 16 을 빼라는거지 · 앞곡 뒷곡 나오는거 목록 빼라는건 아닌데 · 싱글 바로 위에» — 번호·«찾는 곡» 줄 없이 곡 이름만 */}
       {/* 10-16 «어떤거 기준으로 아포칼립스 앞이 추격인진 모르네 · 곡 이름 바로 밑 가운데에» — 앞뒤 곡의 기준 존·번호 */}
@@ -694,10 +764,16 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
       {neighbors.length > 0 && <div className="neighbor-strip compact">{neighbors.map((item) => <div key={`${item.position}:${item.title}`} className={item.current ? "current" : ""}><strong>{item.title}</strong></div>)}</div>}
       <div className="route-groups">{routeGroups.map((group) => <div className="route-row" key={group.label}>
         <h3>{group.label}</h3>
-        <div className="route-options">{group.items.map((location) => <button key={location.id} onClick={() => onOpenZone({ kind: location.kind, key: location.listKey, label: location.label }, { title, position: location.position })}>
-          <strong>{location.kind === "level" ? location.label : location.label.replace(" 채널", "")}</strong>
-          <span><b>{location.position}</b>/{location.total}</span>
-        </button>)}</div>
+        <div className="route-options">{group.items.map((location) => {
+          const mv = ringMove(1, location.position, location.total);
+          const est = isEstimatedPosition(contract, location.kind, title, location.listKey);
+          return <button key={location.id} onClick={() => onOpenZone({ kind: location.kind, key: location.listKey, label: location.label }, { title, position: location.position })}>
+            <strong>{location.kind === "level" ? location.label : location.label.replace(" 채널", "")}</strong>
+            <span><b>{location.position}</b>/{location.total}</span>
+            {mv.n > 0 && <small className="move-badge">{mv.dir} {mv.n}칸</small>}
+            {est && <small className="est-badge">추정 위치</small>}
+          </button>;
+        })}</div>
       </div>)}</div>
     </> : reason && "hearts" in reason ? <EmptyState
       title="이 하트에서는 이용 불가"
@@ -748,7 +824,22 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
       {contract.finder.modeRows?.[zone.key] ? <div className="zone-song-list">{rows.map((row) => <div className="zone-row-static" key={`${row.position}:${row.title}`}><b>{row.position}</b><span>{row.title}</span></div>)}<p className="zone-note">곡은 매칭된 상대와 함께 정해져서 목록이 없습니다.</p></div> :
       // 10-16 «무한 스크롤 하니까 오히려 불편하네 · 위아래로 1세트씩 · 1 바로 위에 xx 후 1까지» — 목록을 위·가운데·아래 세 벌만 깔고
       // 가운데 벌 첫 곡에서 시작한다. 위로 올리면 마지막 번호부터 거꾸로, 아래로 내리면 한 바퀴 더 나오고 끝난다.
-      <div className="zone-song-list">{[0, 1, 2].flatMap((copy) => rows.map((row, i) => { const marked = mark !== null && row.title === mark.title && row.position === mark.position; return <button key={`${copy}:${row.position}:${row.title}`} className={marked ? "marked" : undefined} data-first={copy === 1 && i === 0 ? "" : undefined} data-mark={copy === 1 && marked ? "" : undefined} aria-current={marked ? "true" : undefined} onClick={() => onChoose(row.title)}><b>{row.position}</b><span>{row.title}</span></button>; }))}</div>}
+      <div className="zone-song-list">{(() => {
+        const ringTotal = zone.kind === "level"
+          ? (pos(contract.navIndex.levelTotals[zone.key], filter) ?? rows.reduce((m, r) => Math.max(m, r.position), 0))
+          : zone.kind === "series"
+            ? (pos(contract.navIndex.seriesTotals[zone.key], filter) ?? rows.length)
+            : zone.kind === "category"
+              ? (categoryTotal || rows.length)
+              : rows.length;
+        const fromPos = mark ? mark.position : 1;
+        return [0, 1, 2].flatMap((copy) => rows.map((row, i) => {
+          const marked = mark !== null && row.title === mark.title && row.position === mark.position;
+          const mv = ringMove(fromPos, row.position, ringTotal);
+          const est = isEstimatedPosition(contract, zone.kind, row.title, zone.key);
+          return <button key={`${copy}:${row.position}:${row.title}`} className={marked ? "marked" : undefined} data-first={copy === 1 && i === 0 ? "" : undefined} data-mark={copy === 1 && marked ? "" : undefined} aria-current={marked ? "true" : undefined} onClick={() => onChoose(row.title)}><b>{row.position}</b><span>{row.title}</span>{(est || mv.n > 0) && <small className="row-meta">{est && <em className="est-badge">추정 위치</em>}{mv.n > 0 && <em className="move-badge">{mv.dir} {mv.n}칸</em>}</small>}</button>;
+        }));
+      })()}</div>}
     </div>;
   }
   const single = contract.finder.subs["DIFFICULTY ZONE SINGLE"] ?? [];
