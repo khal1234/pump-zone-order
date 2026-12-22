@@ -103,7 +103,7 @@ function isEstimatedPosition(contract: PublicContract, kind: LocationItem["kind"
   const est = contract.finder.estimated;
   if (!est) return false;
   if (kind === "series") return est.series.includes(title);
-  if (kind === "category" && contract.finder.categoryMirrors?.[listKey]) return est.series.includes(title);
+  if (kind === "category") return Boolean(est.categories?.[listKey]?.includes(title) || (contract.finder.categoryMirrors?.[listKey] && est.series.includes(title)));
   if (kind === "level") {
     const folded = contract.navIndex.levelFold?.[listKey] ?? listKey;
     return Boolean(est.levels[title]?.includes(folded) || est.levels[title]?.includes(listKey));
@@ -726,11 +726,11 @@ function SearchResults({ query, results, contract, filter, mode, hearts, onChoos
           {/* 10-16 «우측에 숫자 말고 시리즈랑 곡 위치만 · 총 곡수 말고 · 길이가 안 되면 2줄도 돼» */}
           {/* 11-14 점검 — 지금 조건에서 못 고르는 곡은 «위치 확인» 대신 까닭(하트 N개부터 · 프리미엄 전용) */}
           {(() => {
-            const series = locations.find((item) => item.kind === "series");
+            const primary = locations.find((item) => item.kind === "series") ?? locations.find((item) => item.kind === "category" && item.listKey === "RISE VOL.1");
             const why = locations.length ? null : unavailable(contract, result.title, mode, hearts);
-            const mv = series ? ringMove(1, series.position, series.total) : { n: 0, dir: "" as const };
-            const est = series ? isEstimatedPosition(contract, "series", result.title, series.listKey) : false;
-            return <span className="result-route series">{series ? <><small>{series.label}</small><b>{series.position}</b>{mv.n > 0 && <em className="move-badge">{mv.dir} {mv.n}칸</em>}{est && <em className="est-badge">추정 위치</em>}</> : why ? <small className="why">{unavailableShort(why)}</small> : <small>번호 보기</small>}</span>;
+            const mv = primary ? ringMove(1, primary.position, primary.total) : { n: 0, dir: "" as const };
+            const est = primary ? isEstimatedPosition(contract, primary.kind, result.title, primary.listKey) : false;
+            return <span className="result-route series">{primary ? <><small>{primary.label}</small><b>{primary.position}</b>{mv.n > 0 && <em className="move-badge">{mv.dir} {mv.n}칸</em>}{est && <em className="est-badge">추정 위치</em>}</> : why ? <small className="why">{unavailableShort(why)}</small> : <small>번호 보기</small>}</span>;
           })()}
           <span className="arrow">→</span>
         </button>;
@@ -757,7 +757,7 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
   const target = requested.length === 1 && charts.includes(requested[0])
     ? locations.find((item) => item.kind === "level" && item.listKey === (folds[requested[0]] ?? requested[0]))
     : undefined;
-  const isSeriesEst = Boolean(contract.finder.estimated?.series.includes(title));
+  const isSeriesEst = Boolean(contract.finder.estimated?.series.includes(title) || Object.values(contract.finder.estimated?.categories ?? {}).some((list) => list.includes(title)));
 
   async function share() {
     const shared = new URLSearchParams({ song: title });

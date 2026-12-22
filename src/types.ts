@@ -41,6 +41,7 @@ export interface ChartMetaEntry {
 export interface EstimatedPositions {
   series: string[];
   levels: Record<string, string[]>;
+  categories?: Record<string, string[]>;
 }
 
 export interface FinderData {
