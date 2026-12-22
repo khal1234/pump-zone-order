@@ -64,9 +64,10 @@ check("premium-only song cannot leak through static categories", appSource.inclu
 check("NEW TUNES mirrors latest series", contract.finder.categoryMirrors?.["NEW TUNES"] === "PHOENIX 2" && appSource.includes("finder.categoryMirrors"));
 const p2 = contract.finder.seriesSongs["PHOENIX 2"];
 const expectedP2 = (filter) => p2.filter((entry) => entry.f[filter]).map((entry) => `${entry.f[filter]}:${entry.t}`);
-// 2026-11-24 닉2 3차 신곡 11곡 반영 — 노멀 27→37 · 프리미엄 31→42
-check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 37 && expectedP2("normal").at(-1) === "37:슈퍼☆하라구로☆팝");
+// 2026-11-24 닉2 3차 신곡 11곡(42) · 2026-12-22 오락실 사진: 스팀 연동 4곡 제외 → 노말 33 · 프리미엄 42
+check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 33 && expectedP2("normal").at(-1) === "33:슈퍼☆하라구로☆팝");
 check("NEW TUNES premium equals PHOENIX 2 premium", expectedP2("all").length === 42 && expectedP2("all").at(-1) === "42:슈퍼☆하라구로☆팝");
+check("locationsFor applies heart filter to static categories", appSource.includes("const filtered = categoryEntries(contract, category.tile, filter)") && appSource.includes("position: hit.position, total: hit.total"));
 // 공개 안전 메타 확장: estimated · chartMeta · 3D 뷰어 딥링크 · 최단 이동 배지
 check("public estimated positions present and clean",
   Array.isArray(contract.finder.estimated?.series) && contract.finder.estimated.series.length > 0

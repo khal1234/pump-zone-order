@@ -173,7 +173,11 @@ function locationsFor(contract: PublicContract, title: string, filter: FilterKey
   }
   if (baseFilter(filter) !== "onlyshort") {
     for (const category of nav.cats[title] ?? []) {
-      items.push({ id: `category:${category.tile}`, kind: "category", label: category.tile, sublabel: "카테고리", position: category.pos, total: category.total, listKey: category.tile });
+      const filtered = categoryEntries(contract, category.tile, filter);
+      const hit = filtered.find((row) => row.title === title);
+      if (hit) {
+        items.push({ id: `category:${category.tile}`, kind: "category", label: category.tile, sublabel: "카테고리", position: hit.position, total: hit.total, listKey: category.tile });
+      }
     }
   }
   return items;
@@ -238,6 +242,15 @@ function Icon({ name }: { name: "search" | "zones" | "recent" | "sun" | "moon" |
   return <svg viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;
 }
 
+// 옛 편성표의 q와 공유 주소의 song을 같은 규칙으로 읽는다. 충돌·동명은 직접 검색으로 돌린다.
+function readSongLink(contract: PublicContract) {
+  const params = new URLSearchParams(location.search);
+  const names = [...new Set([...params.getAll("song"), ...params.getAll("q")].map((name) => name.trim()))];
+  const query = names.find(Boolean) || "";
+  const exact = names.length === 1 && query && contract.songs.filter((song) => song.title === query).length === 1;
+  return { query, title: exact ? query : null };
+}
+
 export default function App() {
   const [contract, setContract] = useState<PublicContract | null>(null);
   const [loadState, setLoadState] = useState<LoadState | null>(null);
@@ -264,7 +277,7 @@ export default function App() {
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); } catch { return []; }
   });
-  const [light, setLight] = useState(() => localStorage.getItem("pump-zone-theme") === "light");
+  const [light, setLight] = useState(() => { try { return localStorage.getItem("pump-zone-theme") === "light"; } catch { return false; } });
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // 새 배포·새 위치 자료 알림 — 화면이 열려 있는 동안 1분마다, 그리고 화면으로 돌아올 때 확인한다(10-16 사용자 «내용물 바꼈는데 새로고침 하라 안뜨는거 불편»).
   useEffect(() => {
@@ -359,16 +372,16 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = light ? "light" : "dark";
-    localStorage.setItem("pump-zone-theme", light ? "light" : "dark");
+    try { localStorage.setItem("pump-zone-theme", light ? "light" : "dark"); } catch { /* 저장 실패 시 화면 상태 유지 */ }
   }, [light]);
 
   useEffect(() => {
     loadContract().then(({ contract: loaded, state }) => {
       setContract(loaded);
       setLoadState(state);
-      const title = new URLSearchParams(location.search).get("song");
-      if (title && loaded.songs.some((song) => song.title === title)) setSelectedTitle(title);
-      else if (title) { setMissingSong(title); clearSongFromUrl(); }
+      const { query: title, title: selected } = readSongLink(loaded);
+      setSelectedTitle(selected);
+      if (title && !selected) { setMissingSong(title); setQuery(title); }
     }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "위치 데이터를 불러오지 못했습니다"));
   }, []);
 
@@ -397,8 +410,16 @@ export default function App() {
 
   useEffect(() => {
     function restoreUrlState() {
-      const title = new URLSearchParams(location.search).get("song");
+      if (!contract) return;
+      const { title, query } = readSongLink(contract);
       setSelectedTitle(title);
+      setMissingSong(!title && query ? query : null);
+      if (!title && query) {
+        setTab("search");
+        setZone(null);
+        setQuery(query);
+        return;
+      }
       // 10-16 «존 목록에서 곡 누르고 뒤로가기 하면 존 목록으로» — 곡을 연 자리가 존이면 그 존과 목록 스크롤로 돌아간다.
       const back = history.state as { zone?: ZoneSelection; scroll?: number; mark?: ZoneMark | null } | null;
       if (!title && back?.zone) {
@@ -437,7 +458,7 @@ export default function App() {
     }
     window.addEventListener("popstate", restoreUrlState);
     return () => window.removeEventListener("popstate", restoreUrlState);
-  }, []);
+  }, [contract]);
 
   const titles = useMemo(() => contract?.songs.map((song) => song.title) ?? [], [contract]);
   const inverseAliases = useMemo(() => {
@@ -454,6 +475,8 @@ export default function App() {
   function clearSongFromUrl() {
     const url = new URL(location.href);
     url.searchParams.delete("song");
+    url.searchParams.delete("q");
+    url.searchParams.delete("chart");
     history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }
 
@@ -472,6 +495,8 @@ export default function App() {
   }
 
   function updateQuery(value: string) {
+    const params = new URLSearchParams(location.search);
+    if (params.has("song") || params.has("q")) clearSongFromUrl();
     setMissingSong(null);
     setQuery(value);
     setSelectedTitle(null);
@@ -495,13 +520,14 @@ export default function App() {
     setZone(null);
     const next = [title, ...recent.filter((item) => item !== title)].slice(0, 12);
     setRecent(next);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* 저장 실패 시 화면 상태 유지 */ }
     history.pushState(null, "", `?song=${encodeURIComponent(title)}`);
     // 10-16 «화면이 아래로 스크롤되네 … 맨 위로 스크롤 땡기는게 더 나아보이고» — 그린 뒤 맨 위로(아래 효과).
     scrollTopNext.current = true;
   }
 
   function clearSearch() {
+    setMissingSong(null);
     setQuery("");
     setSelectedTitle(null);
     history.replaceState(null, "", location.pathname);
@@ -571,6 +597,7 @@ export default function App() {
 
   function changeTab(next: TabKey) {
     setTab(next);
+    setMissingSong(null);
     setSelectedTitle(null);
     setZone(null);
     if (next !== "search") clearSongFromUrl();
@@ -606,7 +633,8 @@ export default function App() {
 
       {helpOpen && <HelpSheet onTour={() => { setHelpOpen(false); tourHome(); setTourOpen(true); }} onClose={() => setHelpOpen(false)} />}
       {tourOpen && <Tour steps={tourSteps()} onClose={() => { setTourOpen(false); goHome(); }} />}
-      {loadState === "cached" && <div className="offline-banner">네트워크에 연결되지 않아 마지막으로 검증한 저장 데이터를 보여 드립니다.</div>}
+      {loadState === "cached" && <div className="offline-banner">새 자료를 열 수 없어 마지막 저장본을 표시합니다.</div>}
+      {loadState === "unsaved" && <div className="offline-banner">최신 자료를 표시 중입니다. 이 기기에 저장하지 못했습니다.</div>}
 
       <main>
         <section className="hero">
@@ -615,7 +643,7 @@ export default function App() {
         </section>
 
         <section className={tab === "search" && query.trim() && !selectedTitle ? "content searching" : "content"} aria-live="polite">
-          {missingSong && !selectedTitle && !query.trim() && <p className="gone-note" role="status">{(contract.navIndex.gone ?? []).includes(missingSong) ? `«${missingSong}» — PHOENIX 2 기체에서 빠진 곡입니다.` : `«${missingSong}» — 이 이름의 곡을 찾지 못했습니다.`}</p>}
+          {missingSong && !selectedTitle && !goneMatches(contract, query).includes(missingSong) && <p className="gone-note" role="status">{(contract.navIndex.gone ?? []).includes(missingSong) ? `«${missingSong}» — PHOENIX 2 기체에서 빠진 곡입니다.` : `«${missingSong}» — 곡을 하나로 확인할 수 없습니다. 검색 결과에서 골라 주세요.`}</p>}
           {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} reason={unavailable(contract, selectedTitle, creditMode, hearts)} onFullHearts={() => setHearts(MODE_MAX[creditMode])} onPremium={() => { setCreditMode("premium"); setHearts(MODE_MAX.premium); }} onOpenZone={openZoneFromSong} fromZone={songZone} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} />}
           {tab === "search" && !selectedTitle && query.trim() && <SearchResults query={query} results={results} contract={contract} filter={filter} mode={creditMode} hearts={hearts} onChoose={chooseTitle} />}
           {/* 10-16 «존목록 검색 둘 말고 하나로 합쳐 · 빠른 시작 다 빼고 · 최근 찾기를 맨 밑에» — 첫 화면 = 검색칸 밑에 존 목록, 맨 밑에 최근 찾기 */}
@@ -624,7 +652,7 @@ export default function App() {
             <SearchLanding onChoose={chooseTitle} recent={recent} onMore={() => changeTab("recent")} />
           </>}
           {tab === "zones" && zone && <ZoneBrowser contract={contract} filter={filter} zone={zone} mark={zoneMark} setZone={openZone} onChoose={chooseTitle} />}
-          {tab === "recent" && <RecentView recent={recent} onChoose={chooseTitle} onBack={goHome} onClear={() => { setRecent([]); localStorage.removeItem(RECENT_KEY); }} />}
+          {tab === "recent" && <RecentView recent={recent} onChoose={chooseTitle} onBack={goHome} onClear={() => { setRecent([]); try { localStorage.removeItem(RECENT_KEY); } catch { /* 저장 실패 시 화면 상태 유지 */ } }} />}
         </section>
       </main>
       {/* 10-16 «관리는 내가 필요한거니 유저가 잘 안보일 수 있게 맨 아래 하단으로» */}
@@ -725,10 +753,16 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
   const charts = contract.navIndex.chartsOf[title] ?? contract.finder.chartsOf?.[title] ?? [];
   const folds = contract.navIndex.levelFold ?? {};
   const chartMeta = contract.finder.chartMeta?.[title];
+  const requested = new URLSearchParams(location.search).getAll("chart").map((s) => s.trim().toUpperCase());
+  const target = requested.length === 1 && charts.includes(requested[0])
+    ? locations.find((item) => item.kind === "level" && item.listKey === (folds[requested[0]] ?? requested[0]))
+    : undefined;
   const isSeriesEst = Boolean(contract.finder.estimated?.series.includes(title));
 
   async function share() {
-    const url = `${location.origin}${location.pathname}?song=${encodeURIComponent(title)}`;
+    const shared = new URLSearchParams({ song: title });
+    if (target) shared.set("chart", requested[0]);
+    const url = location.origin + location.pathname + "?" + shared.toString();
     if (navigator.share) await navigator.share({ title: `${title} 위치`, url });
     else await navigator.clipboard.writeText(url);
   }
@@ -740,6 +774,11 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
       <div className="detail-bar"><button className="back-button" onClick={onBack}><Icon name="back" /> 결과로</button><button className="share-button" onClick={() => void share()}><Icon name="share" /> 공유</button></div>
       <h2>{title}{isSeriesEst && <span className="est-badge title-est">추정 위치</span>}</h2>
     </div>
+    {target ? <button className="requested-zone" style={{ border: "1px solid var(--mint)", color: "var(--mint)", background: "var(--mint-soft)", borderRadius: 12, padding: "14px 16px", width: "100%", marginBlock: 8 }}
+      onClick={() => onOpenZone({ kind: target.kind, key: target.listKey, label: target.label }, { title, position: target.position })}>
+      <strong>{requested[0]} · {target.label === requested[0] ? "난이도존" : target.label} {target.position}/{target.total}</strong>
+      {isEstimatedPosition(contract, target.kind, title, target.listKey) && " · 추정"}　목록에서 보기 →
+    </button> : requested.length > 0 && <p className="gone-note">현재 조건에서 요청한 채보의 위치를 확인할 수 없습니다.</p>}
     {charts.length > 0 && <div className="chart-pills-bar" aria-label="채보 및 3D 뷰어 바로가기">
       {charts.map((chart) => {
         const modeChar = chart.startsWith("S") ? "S" : chart.startsWith("D") ? "D" : "C";
