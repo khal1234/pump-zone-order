@@ -49,7 +49,7 @@ function addPremiumPositions(contract: PublicContract): void {
 
 const CACHE_KEY = "pump-zone-contract-v1";
 
-export type LoadState = "live" | "cached";
+export type LoadState = "live" | "cached" | "unsaved";
 
 export async function loadContract(): Promise<{ contract: PublicContract; state: LoadState }> {
   try {
@@ -63,16 +63,22 @@ export async function loadContract(): Promise<{ contract: PublicContract; state:
     if (!dataResponse.ok) throw new Error(`contract ${dataResponse.status}`);
     const contract = (await dataResponse.json()) as PublicContract;
     validateContract(contract, pointer);
-    localStorage.setItem(CACHE_KEY, JSON.stringify(contract));
+    let state: LoadState = "live";
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(contract)); }
+    catch { state = "unsaved"; }
     addPremiumPositions(contract);
-    return { contract, state: "live" };
+    return { contract, state };
   } catch (error) {
-    const cached = localStorage.getItem(CACHE_KEY);
+    let cached: string | null;
+    try { cached = localStorage.getItem(CACHE_KEY); }
+    catch { throw new Error("위치 자료를 받지 못했고 저장소를 읽을 수 없습니다."); }
     if (!cached) throw error;
-    const contract = JSON.parse(cached) as PublicContract;
-    validateContract(contract);
-    addPremiumPositions(contract);
-    return { contract, state: "cached" };
+    try {
+      const contract = JSON.parse(cached) as PublicContract;
+      validateContract(contract);
+      addPremiumPositions(contract);
+      return { contract, state: "cached" };
+    } catch { throw new Error("위치 자료를 받지 못했고 저장본도 유효하지 않습니다."); }
   }
 }
 
