@@ -107,7 +107,7 @@ export async function revertOverridePatch(patchId, { blobClient = defaultBlobCli
 
 export async function checkAndConsumeAiQuota(
   ip,
-  { blobClient = defaultBlobClient(), globalLimit = 50, ipLimit = 10, now = new Date() } = {},
+  { blobClient = defaultBlobClient(), globalLimit = 30, ipLimit = 5, now = new Date() } = {},
 ) {
   const date = now.toISOString().slice(0, 10);
   const quotaKey = `${QUOTA_PREFIX}${date}.json`;

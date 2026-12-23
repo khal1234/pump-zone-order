@@ -127,9 +127,6 @@ async function createSuggestion(request, response) {
             analyzeCabinetPhoto({
               base64Data: photoParsed.base64Data,
               mimeType: photoParsed.mimeType,
-              userNote: rawMessage,
-              hintSong: body.hintSong,
-              hintZone: body.hintZone,
             }),
             loadServerContract({ origin: requestOrigin(request) }),
             loadOverrides(),
@@ -209,16 +206,19 @@ async function createSuggestion(request, response) {
   const pathname = `${PREFIX}${status}/${nowTs}-${id}.json`;
   await put(pathname, JSON.stringify(record), { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true });
 
+  // 익명 응답에는 LLM이 읽은 미검증 문자열(rawTitle 등)을 반사하지 않는다(상세 내역은 관리자 전용 Blob에만 저장).
+  const publicAi = aiMeta ? {
+    decision: aiMeta.decision,
+    summary: (aiMeta.decision === "auto_applied" || aiMeta.decision === "already_accurate") ? (aiMeta.summary || null) : null,
+    reason: aiMeta.decision === "pending_review"
+      ? "자동 반영 기준에 미치지 못해 관리자 확인 대기열로 접수했습니다."
+      : (aiMeta.decision === "skipped" ? (aiMeta.reason || null) : null),
+    patchId: aiMeta.decision === "auto_applied" ? (aiMeta.patchId || null) : null,
+  } : null;
+
   return json(response, 201, {
     ok: true,
-    ...(aiMeta ? {
-      ai: {
-        decision: aiMeta.decision,
-        summary: aiMeta.summary || null,
-        reason: aiMeta.reason || null,
-        patchId: aiMeta.patchId || null,
-      },
-    } : {}),
+    ...(publicAi ? { ai: publicAi } : {}),
   });
 }
 

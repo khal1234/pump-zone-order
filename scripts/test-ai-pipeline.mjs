@@ -7,6 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { applyPatchesToContract } from "../api/_lib/apply-patches.js";
 import { clearContractCache, loadServerContract } from "../api/_lib/contract.js";
+import { analyzeCabinetPhoto } from "../api/_lib/gemini.js";
 import { buildNoticePatch, parseNoticeListHtml, parseUpdateNoticeHtml } from "../api/_lib/notice.js";
 import { appendOverridePatch, checkAndConsumeAiQuota, loadOverrides, revertOverridePatch } from "../api/_lib/overrides.js";
 import { reconcilePhotoReport } from "../api/_lib/reconcile.js";
@@ -336,5 +337,34 @@ for (const rel of apiFiles) {
   }
 }
 check("all api put() calls with addRandomSuffix:false set allowOverwrite:true", missingOverwrite.length === 0);
+
+// 8) 보안 회귀: 사진 전용 프롬프트(userNote 미포함) + maxOutputTokens 설정 + pending_review 무반사 응답
+let capturedBody = null;
+process.env.GEMINI_API_KEY = "mock-key-for-unit-test";
+await analyzeCabinetPhoto({
+  base64Data: "AAAA",
+  mimeType: "image/jpeg",
+  userNote: "SECRET_USER_PROMPT_INJECTION_999",
+  hintSong: "HINT_SHOULD_BE_IGNORED",
+  fetchImpl: async (_url, init) => {
+    capturedBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ isPiuCabinet: false }) }] } }],
+    }), { status: 200 });
+  },
+});
+delete process.env.GEMINI_API_KEY;
+const serializedPrompt = JSON.stringify(capturedBody || {});
+check("analyzeCabinetPhoto excludes userNote and sets maxOutputTokens",
+  !serializedPrompt.includes("SECRET_USER_PROMPT_INJECTION_999")
+  && !serializedPrompt.includes("HINT_SHOULD_BE_IGNORED")
+  && capturedBody?.generationConfig?.maxOutputTokens === 2048);
+
+const suggestionsSrc = await readFile(resolve("api/suggestions.js"), "utf8");
+const geminiCallBlock = suggestionsSrc.match(/analyzeCabinetPhoto\(\{[\s\S]*?\}\)/)?.[0] || "";
+check("suggestions response suppresses raw AI strings on pending_review",
+  suggestionsSrc.includes('aiMeta.decision === "pending_review"')
+  && suggestionsSrc.includes('summary: (aiMeta.decision === "auto_applied" || aiMeta.decision === "already_accurate")')
+  && Boolean(geminiCallBlock) && !geminiCallBlock.includes("userNote"));
 
 console.log(`OK ${checks.length} AI pipeline checks`);
