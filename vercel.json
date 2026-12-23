@@ -2,10 +2,22 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
+  "functions": {
+    "api/suggestions.js": {
+      "maxDuration": 60
+    },
+    "api/notice-watch.js": {
+      "maxDuration": 60
+    }
+  },
   "crons": [
     {
       "path": "/api/suggestion-reminder",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/notice-watch",
+      "schedule": "0 3 * * *"
     }
   ],
   "headers": [

@@ -99,3 +99,50 @@ export interface ZoneSelection {
   key: string;
   label: string;
 }
+
+export interface AddSongOperation {
+  op: "add_song";
+  title: string;
+  artist?: string;
+  bpm?: string;
+  category?: string;
+  seriesZone?: string;
+  premiumOnly?: boolean;
+  steamLink?: boolean;
+  charts?: string[];
+  certainty?: "confirmed" | "estimated";
+}
+
+export interface RepositionOperation {
+  op: "reposition";
+  zoneKind: "series" | "level" | "category";
+  zoneKey: string;
+  filter: "all" | "normal" | "nofull" | "nofullremix" | "onlyshort";
+  title: string;
+  previousPosition?: number;
+  confirmedPosition: number;
+  confirmedTotal?: number;
+  leftNeighbors?: string[];
+  rightNeighbors?: string[];
+  certainty?: "confirmed" | "estimated";
+}
+
+export type LivePatchOperation = AddSongOperation | RepositionOperation;
+
+export interface LiveOverridePatch {
+  id: string;
+  kind: "anchor_reposition" | "notice_new_songs";
+  source: "photo_ai" | "notice_cron" | "admin_approved";
+  status: "active" | "reverted";
+  createdAt: string;
+  confidence?: number;
+  summary: string;
+  noticeWrId?: string;
+  operations: LivePatchOperation[];
+}
+
+export interface LiveOverridesResponse {
+  schemaVersion: 1;
+  updatedAt: string | null;
+  patches: LiveOverridePatch[];
+}

@@ -1,15 +1,50 @@
 import { randomUUID } from "node:crypto";
 import { del, get, list, put } from "@vercel/blob";
 import { isAdmin, json } from "./_auth.js";
+import { loadServerContract } from "./_lib/contract.js";
+import { sendDiscordNotification } from "./_lib/discord.js";
+import { analyzeCabinetPhoto } from "./_lib/gemini.js";
+import {
+  appendOverridePatch,
+  checkAndConsumeAiQuota,
+  loadOverrides,
+} from "./_lib/overrides.js";
+import { reconcilePhotoReport } from "./_lib/reconcile.js";
 
 const PREFIX = "suggestions/";
+const PHOTO_PREFIX = "suggestions/photos/";
 const MAX_LENGTH = 800;
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 const recent = new Map();
 const MAX_OPEN = 300;          // 미처리 건의 상한 — 관리 목록(loadSuggestions limit 200)을 넘치기 전에 멈추되, 한 번 몰려도 정상 건의가 막히지 않을 만큼
 const GLOBAL_GAP_MS = 10_000;  // 누가 보냈든 두 건 사이 최소 간격 — 사람이 글을 쓰는 데 10초보다 오래 걸린다
 
+const MIME_TO_EXT = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
 function validPath(pathname) {
   return typeof pathname === "string" && /^suggestions\/(open|done)\/\d{13}-[0-9a-f-]{36}\.json$/.test(pathname);
+}
+
+function validPhotoPath(pathname) {
+  return typeof pathname === "string" && /^suggestions\/photos\/\d{13}-[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/.test(pathname);
+}
+
+function parsePhotoDataUrl(dataUrl) {
+  if (typeof dataUrl !== "string" || !dataUrl) return null;
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return { error: "지원하지 않는 사진 형식입니다. JPEG, PNG, WebP만 올릴 수 있습니다." };
+  const mimeType = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+  const base64Data = match[2].replace(/\s+/g, "");
+  const buffer = Buffer.from(base64Data, "base64");
+  if (!buffer.length || buffer.length > MAX_PHOTO_BYTES) {
+    return { error: "사진 용량은 3MB 이하로 올려 주세요." };
+  }
+  return { mimeType, ext: MIME_TO_EXT[mimeType] || "jpg", base64Data, buffer };
 }
 
 async function readSuggestion(pathname) {
@@ -24,12 +59,33 @@ async function loadSuggestions() {
   return rows.filter((row) => row.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+async function servePhoto(request, response, photoPath) {
+  if (!isAdmin(request)) return json(response, 401, { ok: false, error: "관리자 로그인이 필요합니다." });
+  if (!validPhotoPath(photoPath)) return json(response, 400, { ok: false, error: "잘못된 사진 경로입니다." });
+  const result = await get(photoPath, { access: "private", useCache: false });
+  if (!result?.stream) return json(response, 404, { ok: false, error: "사진을 찾지 못했습니다." });
+  const bytes = Buffer.from(await new Response(result.stream).arrayBuffer());
+  const contentType = photoPath.endsWith(".png")
+    ? "image/png"
+    : photoPath.endsWith(".webp") ? "image/webp" : "image/jpeg";
+  response.status(200)
+    .setHeader("Content-Type", contentType)
+    .setHeader("Cache-Control", "private, max-age=300")
+    .send(bytes);
+}
+
 async function createSuggestion(request, response) {
   const body = typeof request.body === "string" ? JSON.parse(request.body || "{}") : (request.body || {});
-  const message = typeof body.message === "string" ? body.message.trim() : "";
+  const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
   if (body.website) return json(response, 400, { ok: false, error: "건의를 접수하지 못했습니다." });
+
+  const photoParsed = body.photoDataUrl ? parsePhotoDataUrl(body.photoDataUrl) : null;
+  if (photoParsed?.error) return json(response, 400, { ok: false, error: photoParsed.error });
+
+  const message = rawMessage || (photoParsed ? "기체 사진 오류 신고" : "");
   if (!message || message.length > MAX_LENGTH) return json(response, 400, { ok: false, error: "건의 내용을 1~800자로 적어 주세요." });
   if ((message.match(/https?:\/\//gi) || []).length > 2) return json(response, 400, { ok: false, error: "링크는 두 개까지만 넣을 수 있습니다." });
+
   const client = String(request.headers["x-forwarded-for"] || request.socket?.remoteAddress || "unknown").split(",")[0];
   if ((recent.get(client) || 0) > Date.now() - 60_000) return json(response, 429, { ok: false, error: "건의는 1분에 한 번 등록할 수 있습니다." });
   // 11-14 점검 — 위 Map 은 함수가 새로 뜨면 비어 도배를 못 막는다. 저장소에 남은 미처리 건의로 다시 잰다:
@@ -39,11 +95,127 @@ async function createSuggestion(request, response) {
   const newest = Math.max(0, ...open.map((blob) => Number(blob.pathname.split("/").at(-1).slice(0, 13)) || 0));
   if (newest > Date.now() - GLOBAL_GAP_MS) return json(response, 429, { ok: false, error: "잠시 뒤 다시 보내 주세요." });
   recent.set(client, Date.now());
-  const createdAt = new Date().toISOString();
+
+  const nowTs = Date.now();
+  const createdAt = new Date(nowTs).toISOString();
   const id = randomUUID();
-  const pathname = `${PREFIX}open/${Date.now()}-${id}.json`;
-  await put(pathname, JSON.stringify({ id, message, createdAt, status: "open" }), { access: "private", contentType: "application/json", addRandomSuffix: false });
-  return json(response, 201, { ok: true });
+
+  let photoPath = null;
+  if (photoParsed) {
+    photoPath = `${PHOTO_PREFIX}${nowTs}-${id}.${photoParsed.ext}`;
+    await put(photoPath, photoParsed.buffer, {
+      access: "private",
+      contentType: photoParsed.mimeType,
+      addRandomSuffix: false,
+    });
+  }
+
+  let status = "open";
+  let aiMeta = null;
+
+  if (photoParsed) {
+    if (!process.env.GEMINI_API_KEY) {
+      aiMeta = { decision: "skipped", reason: "AI 키가 아직 연결되지 않아 관리자 확인 대기열로 접수했습니다." };
+    } else {
+      const quota = await checkAndConsumeAiQuota(client);
+      if (!quota.allowed) {
+        aiMeta = { decision: "skipped", reason: quota.reason };
+      } else {
+        try {
+          const [extraction, contract, overridesDoc] = await Promise.all([
+            analyzeCabinetPhoto({
+              base64Data: photoParsed.base64Data,
+              mimeType: photoParsed.mimeType,
+              userNote: rawMessage,
+              hintSong: body.hintSong,
+              hintZone: body.hintZone,
+            }),
+            loadServerContract(),
+            loadOverrides(),
+          ]);
+          const result = reconcilePhotoReport({
+            extraction,
+            contract,
+            activePatches: overridesDoc.patches,
+            userNote: rawMessage,
+          });
+          if (result.decision === "auto_applied" && result.patch) {
+            const { patch } = await appendOverridePatch({
+              ...result.patch,
+              suggestionId: id,
+            });
+            status = "done";
+            aiMeta = {
+              decision: "auto_applied",
+              summary: result.summary,
+              confidence: result.confidence,
+              patchId: patch.id,
+            };
+            await sendDiscordNotification({
+              username: "존 파인더 AI",
+              content: `✅ **사진 신고 자동 반영 완료**\n${result.summary} (신뢰도 ${(Number(result.confidence || 0) * 100).toFixed(0)}%)\n되돌리기·확인: https://pump-zone-order.vercel.app/?admin=feedback`,
+            });
+          } else if (result.decision === "already_accurate") {
+            status = "done";
+            aiMeta = {
+              decision: "already_accurate",
+              summary: result.summary,
+              confidence: result.confidence,
+            };
+          } else {
+            aiMeta = {
+              decision: "pending_review",
+              summary: result.summary,
+              reason: result.reason,
+              confidence: result.confidence,
+              proposedPatch: result.proposedPatch || null,
+            };
+            await sendDiscordNotification({
+              username: "존 파인더 AI",
+              content: `🔍 **사진 신고 관리자 검토 필요**\n${result.summary}\n사유: ${result.reason}\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
+            });
+          }
+        } catch (error) {
+          console.error("ai photo analysis failed", error);
+          aiMeta = {
+            decision: "skipped",
+            reason: "AI 판독 중 오류가 발생해 관리자 확인 대기열로 접수했습니다.",
+          };
+        }
+      }
+    }
+  }
+
+  const record = {
+    id,
+    message,
+    createdAt,
+    status,
+    ...(photoPath ? { photoPath } : {}),
+    ...(aiMeta ? {
+      aiDecision: aiMeta.decision,
+      aiSummary: aiMeta.summary || undefined,
+      aiReason: aiMeta.reason || undefined,
+      aiConfidence: aiMeta.confidence,
+      patchId: aiMeta.patchId || undefined,
+      proposedPatch: aiMeta.proposedPatch || undefined,
+    } : {}),
+  };
+
+  const pathname = `${PREFIX}${status}/${nowTs}-${id}.json`;
+  await put(pathname, JSON.stringify(record), { access: "private", contentType: "application/json", addRandomSuffix: false });
+
+  return json(response, 201, {
+    ok: true,
+    ...(aiMeta ? {
+      ai: {
+        decision: aiMeta.decision,
+        summary: aiMeta.summary || null,
+        reason: aiMeta.reason || null,
+        patchId: aiMeta.patchId || null,
+      },
+    } : {}),
+  });
 }
 
 async function updateSuggestion(request, response) {
@@ -62,6 +234,9 @@ export default async function handler(request, response) {
   try {
     if (request.method === "POST") return await createSuggestion(request, response);
     if (request.method === "GET") {
+      const url = new URL(request.url || "/api/suggestions", "http://localhost");
+      const photoParam = url.searchParams.get("photo");
+      if (photoParam) return await servePhoto(request, response, photoParam);
       if (!isAdmin(request)) return json(response, 401, { ok: false, error: "관리자 로그인이 필요합니다." });
       return json(response, 200, { ok: true, suggestions: await loadSuggestions() });
     }
@@ -70,7 +245,11 @@ export default async function handler(request, response) {
       if (!isAdmin(request)) return json(response, 401, { ok: false, error: "관리자 로그인이 필요합니다." });
       const pathname = request.body?.pathname;
       if (!validPath(pathname)) return json(response, 400, { ok: false, error: "잘못된 건의 경로입니다." });
+      const row = await readSuggestion(pathname).catch(() => null);
       await del(pathname);
+      if (row?.photoPath && validPhotoPath(row.photoPath)) {
+        await del(row.photoPath).catch(() => {});
+      }
       return json(response, 200, { ok: true });
     }
     return json(response, 405, { ok: false, error: "지원하지 않는 요청입니다." });
