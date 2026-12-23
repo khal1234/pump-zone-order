@@ -68,7 +68,7 @@ const expectedP2 = (filter) => p2.filter((entry) => entry.f[filter]).map((entry)
 check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 33 && expectedP2("normal").at(-1) === "33:슈퍼☆하라구로☆팝");
 check("NEW TUNES premium equals PHOENIX 2 premium", expectedP2("all").length === 42 && expectedP2("all").at(-1) === "42:슈퍼☆하라구로☆팝");
 check("locationsFor applies heart filter to static categories", appSource.includes("const filtered = categoryEntries(contract, category.tile, filter)") && appSource.includes("position: hit.position, total: hit.total"));
-// 공개 안전 메타 확장: estimated · chartMeta · 3D 뷰어 딥링크 · 최단 이동 배지
+// 공개 안전 메타 확장: estimated · chartMeta · 최단 이동 배지 (3D 뷰어 링크 제거)
 check("public estimated positions present and clean",
   Array.isArray(contract.finder.estimated?.series) && contract.finder.estimated.series.length > 0
   && typeof contract.finder.estimated?.levels === "object" && Object.keys(contract.finder.estimated.levels).length > 0);
@@ -78,9 +78,9 @@ check("public chartMeta has const5key, twistTags, and twistSec",
   && metaEntries.some((m) => typeof m.const5key === "number")
   && metaEntries.some((m) => Array.isArray(m.twistTags) && m.twistTags.length > 0)
   && metaEntries.some((m) => typeof m.twistSec === "number" && m.twistSec >= 0));
-check("UI renders move badges, estimated badges, and 3D viewer deeplinks",
+check("UI renders move badges and estimated badges without 3D viewer deeplinks",
   appSource.includes("function ringMove") && appSource.includes("추정 위치")
-  && appSource.includes("viewerDeepLink") && appSource.includes('"twist"') && appSource.includes("stage.html"));
+  && !appSource.includes("viewerDeepLink") && !appSource.includes("stage.html") && !appSource.includes('className="p3d"'));
 check("sparse category positions stay absolute", appSource.includes("function categoryEntries") && appSource.includes("position: category.pos") && appSource.includes("곳 확인 · 전체"));
 check("difficulty browser uses physical folded channels", appSource.includes('finder.subs["DIFFICULTY ZONE SINGLE"]') && appSource.includes("function levelLabel") && appSource.includes("seenLevelChannels"));
 const physicalLevels = new Set([

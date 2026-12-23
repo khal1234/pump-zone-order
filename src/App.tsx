@@ -111,22 +111,6 @@ function isEstimatedPosition(contract: PublicContract, kind: LocationItem["kind"
   return false;
 }
 
-function viewerBaseUrl(): string {
-  try {
-    const override = new URLSearchParams(location.search).get("viewer") || localStorage.getItem("pump-zone-viewer-url");
-    if (override) return override;
-  } catch { /* 저장 불가 환경 무시 */ }
-  if (typeof location !== "undefined" && (location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
-    return "http://127.0.0.1:8765/stage.html";
-  }
-  return "https://piu-3d-viewer.vercel.app/stage.html";
-}
-
-function viewerDeepLink(title: string, chart: string, t: string | number = "twist"): string {
-  const params = new URLSearchParams({ song: title, chart, t: String(t) });
-  return `${viewerBaseUrl()}?${params.toString()}`;
-}
-
 function formatTwistSec(sec?: number): string {
   if (sec === undefined || !Number.isFinite(sec)) return "";
   const s = Math.max(0, Math.round(sec));
@@ -779,7 +763,7 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
       <strong>{requested[0]} · {target.label === requested[0] ? "난이도존" : target.label} {target.position}/{target.total}</strong>
       {isEstimatedPosition(contract, target.kind, title, target.listKey) && " · 추정"}　목록에서 보기 →
     </button> : requested.length > 0 && <p className="gone-note">현재 조건에서 요청한 채보의 위치를 확인할 수 없습니다.</p>}
-    {charts.length > 0 && <div className="chart-pills-bar" aria-label="채보 및 3D 뷰어 바로가기">
+    {charts.length > 0 && <div className="chart-pills-bar" aria-label="채보 목록">
       {charts.map((chart) => {
         const modeChar = chart.startsWith("S") ? "S" : chart.startsWith("D") ? "D" : "C";
         const display = levelLabel(folds[chart] ?? chart, folds);
@@ -787,13 +771,12 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
         if (modeChar === "C") {
           return <span key={chart} className="chart-pill coop" data-mode="C"><b>{display}</b></span>;
         }
-        return <a key={chart} className="chart-pill" data-mode={modeChar} href={viewerDeepLink(title, chart, "twist")} target="_blank" rel="noopener noreferrer" title={`3D 뷰어에서 ${display} 열기${meta?.twistSec !== undefined ? ` (첫 틀기 ${formatTwistSec(meta.twistSec)})` : ""}`}>
+        return <span key={chart} className="chart-pill" data-mode={modeChar}>
           <b>{display}</b>
           {meta?.const5key !== undefined && <small className="c5k">{meta.const5key}</small>}
           {meta?.twistTags?.length ? <small className="tw-tag">{meta.twistTags[0]}</small> : null}
           {meta?.twistSec !== undefined && <small className="tw-sec">{formatTwistSec(meta.twistSec)}</small>}
-          <i className="p3d">3D</i>
-        </a>;
+        </span>;
       })}
     </div>}
     {locations.length ? <>
