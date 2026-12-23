@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { del, get, list, put } from "@vercel/blob";
 import { isAdmin, json } from "./_auth.js";
-import { loadServerContract } from "./_lib/contract.js";
+import { loadServerContract, requestOrigin } from "./_lib/contract.js";
 import { sendDiscordNotification } from "./_lib/discord.js";
 import { analyzeCabinetPhoto } from "./_lib/gemini.js";
 import {
@@ -130,7 +130,7 @@ async function createSuggestion(request, response) {
               hintSong: body.hintSong,
               hintZone: body.hintZone,
             }),
-            loadServerContract(),
+            loadServerContract({ origin: requestOrigin(request) }),
             loadOverrides(),
           ]);
           const result = reconcilePhotoReport({
@@ -177,9 +177,11 @@ async function createSuggestion(request, response) {
           }
         } catch (error) {
           console.error("ai photo analysis failed", error);
+          const rawErr = error instanceof Error ? `${error.name}:${error.message}` : String(error);
           aiMeta = {
             decision: "skipped",
             reason: "AI 판독 중 오류가 발생해 관리자 확인 대기열로 접수했습니다.",
+            error: rawErr.replace(/AQ\.[A-Za-z0-9._-]+|AIza[A-Za-z0-9_-]+/g, "<REDACTED>").slice(0, 160),
           };
         }
       }
@@ -196,6 +198,7 @@ async function createSuggestion(request, response) {
       aiDecision: aiMeta.decision,
       aiSummary: aiMeta.summary || undefined,
       aiReason: aiMeta.reason || undefined,
+      aiError: aiMeta.error || undefined,
       aiConfidence: aiMeta.confidence,
       patchId: aiMeta.patchId || undefined,
       proposedPatch: aiMeta.proposedPatch || undefined,

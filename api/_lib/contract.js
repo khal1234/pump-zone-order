@@ -10,15 +10,49 @@ export function squashTitle(text) {
     .replace(/[\s\p{P}\p{S}]/gu, "");
 }
 
-export async function loadServerContract({ baseDir = process.cwd() } = {}) {
-  const pointerPath = resolve(baseDir, "public", "data", "current.json");
-  const pointer = JSON.parse(await readFile(pointerPath, "utf8"));
-  if (cachedContract && cachedHash === pointer.contentHash) return cachedContract;
-  const dataPath = resolve(baseDir, "public", String(pointer.dataUrl || "").replace(/^\//, ""));
-  const contract = JSON.parse(await readFile(dataPath, "utf8"));
-  cachedContract = contract;
-  cachedHash = pointer.contentHash;
-  return contract;
+export function requestOrigin(request) {
+  const host = String(request?.headers?.["x-forwarded-host"] || request?.headers?.host || "").split(",")[0].trim();
+  if (host) {
+    const proto = String(request?.headers?.["x-forwarded-proto"] || (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https")).split(",")[0].trim();
+    return `${proto}://${host}`;
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  }
+  return "https://pump-zone-order.vercel.app";
+}
+
+export async function loadServerContract({ baseDir = process.cwd(), origin, fetchImpl = fetch } = {}) {
+  try {
+    const pointerPath = resolve(baseDir, "public", "data", "current.json");
+    const pointer = JSON.parse(await readFile(pointerPath, "utf8"));
+    if (cachedContract && cachedHash === pointer.contentHash) return cachedContract;
+    const dataPath = resolve(baseDir, "public", String(pointer.dataUrl || "").replace(/^\//, ""));
+    const contract = JSON.parse(await readFile(dataPath, "utf8"));
+    cachedContract = contract;
+    cachedHash = pointer.contentHash;
+    return contract;
+  } catch (fsError) {
+    // Vercel Vite 서버리스 함수에서는 public/data/* 가 Lambda 파일시스템이 아닌 정적 CDN에만 존재한다.
+    const resolvedOrigin = String(
+      origin || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "https://pump-zone-order.vercel.app"),
+    ).replace(/\/+$/, "");
+    const pointerRes = await fetchImpl(`${resolvedOrigin}/data/current.json`, { cache: "no-store" });
+    if (!pointerRes.ok) {
+      throw new Error(`계약 포인터 로드 실패(fs: ${fsError?.code || fsError?.message}, http: ${pointerRes.status})`);
+    }
+    const pointer = await pointerRes.json();
+    if (cachedContract && cachedHash === pointer.contentHash) return cachedContract;
+    const dataUrl = `${resolvedOrigin}/${String(pointer.dataUrl || "").replace(/^\/+/, "")}`;
+    const dataRes = await fetchImpl(dataUrl, { cache: "no-store" });
+    if (!dataRes.ok) {
+      throw new Error(`계약 본문 로드 실패(http: ${dataRes.status})`);
+    }
+    const contract = await dataRes.json();
+    cachedContract = contract;
+    cachedHash = pointer.contentHash;
+    return contract;
+  }
 }
 
 export function clearContractCache() {

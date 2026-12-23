@@ -1,5 +1,5 @@
 import { isAdmin, json } from "./_auth.js";
-import { loadServerContract } from "./_lib/contract.js";
+import { loadServerContract, requestOrigin } from "./_lib/contract.js";
 import { runNoticeWatch } from "./_lib/notice.js";
 
 export default async function handler(request, response) {
@@ -13,7 +13,7 @@ export default async function handler(request, response) {
     const body = request.method === "POST"
       ? (typeof request.body === "string" ? JSON.parse(request.body || "{}") : (request.body || {}))
       : {};
-    const contract = await loadServerContract();
+    const contract = await loadServerContract({ origin: requestOrigin(request) });
     const result = await runNoticeWatch({
       contract,
       dryRun: Boolean(body.dryRun),

@@ -6,6 +6,7 @@ delete process.env.GEMINI_API_KEY;
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { applyPatchesToContract } from "../api/_lib/apply-patches.js";
+import { clearContractCache, loadServerContract } from "../api/_lib/contract.js";
 import { buildNoticePatch, parseNoticeListHtml, parseUpdateNoticeHtml } from "../api/_lib/notice.js";
 import { appendOverridePatch, checkAndConsumeAiQuota, loadOverrides, revertOverridePatch } from "../api/_lib/overrides.js";
 import { reconcilePhotoReport } from "../api/_lib/reconcile.js";
@@ -290,5 +291,25 @@ const cookie = res.headers["Set-Cookie"]?.split(";")[0];
 res = makeResponse();
 await suggestions({ method: "GET", url: "/api/suggestions?photo=../../etc/passwd", headers: { cookie } }, res);
 check("photo path traversal rejected", res.statusCode === 400);
+
+// 6) ENOENT 시 정적 CDN HTTP fallback 검증
+clearContractCache();
+const fallbackUrls = [];
+const fallbackContract = await loadServerContract({
+  baseDir: "/nonexistent-zonefinder-dir",
+  origin: "https://example.test",
+  fetchImpl: async (url) => {
+    fallbackUrls.push(url);
+    if (url.endsWith("/data/current.json")) {
+      return new Response(JSON.stringify({ schemaVersion: 1, contentHash: "mock-hash-1", dataUrl: "/data/mock-hash-1.json" }), { status: 200 });
+    }
+    if (url.endsWith("/data/mock-hash-1.json")) {
+      return new Response(JSON.stringify({ schemaVersion: 1, contentHash: "mock-hash-1", songs: [{ id: "1", title: "테스트" }] }), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  },
+});
+clearContractCache();
+check("loadServerContract falls back to HTTP CDN on ENOENT", fallbackContract.contentHash === "mock-hash-1" && fallbackUrls.length === 2);
 
 console.log(`OK ${checks.length} AI pipeline checks`);
