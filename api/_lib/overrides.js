@@ -65,7 +65,7 @@ export async function appendOverridePatch(patchInput, { blobClient = defaultBlob
   await blobClient.put(
     `${HISTORY_PREFIX}${Date.now()}-${id}.json`,
     JSON.stringify(current),
-    { access: "private", contentType: "application/json", addRandomSuffix: false },
+    { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true },
   );
   const next = {
     schemaVersion: 1,
@@ -76,6 +76,7 @@ export async function appendOverridePatch(patchInput, { blobClient = defaultBlob
     access: "private",
     contentType: "application/json",
     addRandomSuffix: false,
+    allowOverwrite: true,
   });
   return { patch, doc: next };
 }
@@ -89,7 +90,7 @@ export async function revertOverridePatch(patchId, { blobClient = defaultBlobCli
   await blobClient.put(
     `${HISTORY_PREFIX}${Date.now()}-revert-${patchId}.json`,
     JSON.stringify(current),
-    { access: "private", contentType: "application/json", addRandomSuffix: false },
+    { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true },
   );
   const nextPatches = current.patches.map((patch) =>
     patch.id === patchId ? { ...patch, status: "reverted", revertedAt: now } : patch,
@@ -99,13 +100,14 @@ export async function revertOverridePatch(patchId, { blobClient = defaultBlobCli
     access: "private",
     contentType: "application/json",
     addRandomSuffix: false,
+    allowOverwrite: true,
   });
   return { ok: true, patch: nextPatches.find((p) => p.id === patchId), doc: next };
 }
 
 export async function checkAndConsumeAiQuota(
   ip,
-  { blobClient = defaultBlobClient(), globalLimit = 30, ipLimit = 3, now = new Date() } = {},
+  { blobClient = defaultBlobClient(), globalLimit = 50, ipLimit = 10, now = new Date() } = {},
 ) {
   const date = now.toISOString().slice(0, 10);
   const quotaKey = `${QUOTA_PREFIX}${date}.json`;
@@ -128,6 +130,7 @@ export async function checkAndConsumeAiQuota(
     access: "private",
     contentType: "application/json",
     addRandomSuffix: false,
+    allowOverwrite: true,
   });
   return { allowed: true, remainingIp: ipLimit - (ipCount + 1), remainingGlobal: globalLimit - (globalCount + 1) };
 }

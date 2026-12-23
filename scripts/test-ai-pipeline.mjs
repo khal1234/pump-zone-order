@@ -3,8 +3,8 @@ process.env.SUGGESTION_ADMIN_PASSWORD = "test-password";
 process.env.CRON_SECRET = "test-cron-secret";
 delete process.env.GEMINI_API_KEY;
 
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { applyPatchesToContract } from "../api/_lib/apply-patches.js";
 import { clearContractCache, loadServerContract } from "../api/_lib/contract.js";
 import { buildNoticePatch, parseNoticeListHtml, parseUpdateNoticeHtml } from "../api/_lib/notice.js";
@@ -36,7 +36,10 @@ function makeResponse() {
 function makeMemoryBlob() {
   const store = new Map();
   return {
-    async put(pathname, body) {
+    async put(pathname, body, opts = {}) {
+      if (store.has(pathname) && !opts.allowOverwrite) {
+        throw new Error(`Vercel Blob: This blob already exists, use allowOverwrite: true (${pathname})`);
+      }
       store.set(pathname, typeof body === "string" ? body : Buffer.from(body).toString("base64"));
       return { pathname };
     },
@@ -247,14 +250,16 @@ check("old PHOENIX v1 banner held for review", oldVer.decision === "pending_revi
 check("prompt injection held for review", injected.decision === "pending_review");
 check("low confidence photo held for review", lowConf.decision === "pending_review");
 
-// 4) 메모리 Blob으로 overrides & quota & revert 검증
+// 4) 메모리 Blob으로 overrides & quota & revert 검증 (실제 @vercel/blob 처럼 allowOverwrite 강제)
 const blob = makeMemoryBlob();
 const { patch: savedPatch } = await appendOverridePatch(autoApply.patch, { blobClient: blob });
+const { patch: savedPatch2 } = await appendOverridePatch(autoApply.patch, { blobClient: blob });
 let ovDoc = await loadOverrides({ blobClient: blob });
-check("appendOverridePatch stores active patch", ovDoc.patches.length === 1 && ovDoc.patches[0].id === savedPatch.id);
+check("appendOverridePatch stores active patches with overwrite", ovDoc.patches.length === 2 && ovDoc.patches[0].id === savedPatch.id && ovDoc.patches[1].id === savedPatch2.id);
+await revertOverridePatch(savedPatch2.id, { blobClient: blob });
 const reverted = await revertOverridePatch(savedPatch.id, { blobClient: blob });
 ovDoc = await loadOverrides({ blobClient: blob });
-check("revertOverridePatch marks patch reverted", reverted.ok && ovDoc.patches[0].status === "reverted");
+check("revertOverridePatch marks patch reverted", reverted.ok && ovDoc.patches[0].status === "reverted" && ovDoc.patches[1].status === "reverted");
 const restored = applyPatchesToContract(baseContract, ovDoc.patches);
 check("reverted patch restores original position", restored.appliedCount === 0 && restored.contract.finder.levelSongs.S17.find((e) => e.t === targetEntry.t)?.f.normal === targetPos);
 
@@ -311,5 +316,25 @@ const fallbackContract = await loadServerContract({
 });
 clearContractCache();
 check("loadServerContract falls back to HTTP CDN on ENOENT", fallbackContract.contentHash === "mock-hash-1" && fallbackUrls.length === 2);
+
+// 7) 정적 전수 검사: addRandomSuffix: false 인 모든 put() 호출에 allowOverwrite: true 필수
+const apiFiles = [];
+for (const dir of ["api", "api/_lib"]) {
+  const entries = await readdir(resolve(dir), { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.endsWith(".js")) apiFiles.push(join(dir, entry.name));
+  }
+}
+const missingOverwrite = [];
+for (const rel of apiFiles) {
+  const src = await readFile(resolve(rel), "utf8");
+  const blocks = src.match(/put\([\s\S]{0,420}?addRandomSuffix:\s*false[\s\S]{0,120}?\}/g) || [];
+  for (const block of blocks) {
+    if (!/allowOverwrite:\s*true/.test(block)) {
+      missingOverwrite.push(`${rel}: ${block.replace(/\s+/g, " ").slice(0, 80)}`);
+    }
+  }
+}
+check("all api put() calls with addRandomSuffix:false set allowOverwrite:true", missingOverwrite.length === 0);
 
 console.log(`OK ${checks.length} AI pipeline checks`);

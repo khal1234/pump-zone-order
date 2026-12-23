@@ -328,6 +328,7 @@ export async function runNoticeWatch({
       access: "private",
       contentType: "application/json",
       addRandomSuffix: false,
+      allowOverwrite: true,
     });
   }
 

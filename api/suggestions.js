@@ -107,6 +107,7 @@ async function createSuggestion(request, response) {
       access: "private",
       contentType: photoParsed.mimeType,
       addRandomSuffix: false,
+      allowOverwrite: true,
     });
   }
 
@@ -206,7 +207,7 @@ async function createSuggestion(request, response) {
   };
 
   const pathname = `${PREFIX}${status}/${nowTs}-${id}.json`;
-  await put(pathname, JSON.stringify(record), { access: "private", contentType: "application/json", addRandomSuffix: false });
+  await put(pathname, JSON.stringify(record), { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true });
 
   return json(response, 201, {
     ok: true,
@@ -228,7 +229,7 @@ async function updateSuggestion(request, response) {
   const row = await readSuggestion(pathname);
   if (!row) return json(response, 404, { ok: false, error: "건의를 찾지 못했습니다." });
   const nextPath = `${PREFIX}${status}/${pathname.split("/").at(-1)}`;
-  await put(nextPath, JSON.stringify({ ...row, status, updatedAt: new Date().toISOString() }), { access: "private", contentType: "application/json", addRandomSuffix: false });
+  await put(nextPath, JSON.stringify({ ...row, status, updatedAt: new Date().toISOString() }), { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true });
   if (nextPath !== pathname) await del(pathname);
   return json(response, 200, { ok: true });
 }

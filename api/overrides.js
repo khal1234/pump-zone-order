@@ -64,7 +64,7 @@ export default async function handler(request, response) {
             patchId: patch.id,
             updatedAt: new Date().toISOString(),
           }),
-          { access: "private", contentType: "application/json", addRandomSuffix: false },
+          { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true },
         );
         if (nextPath !== pathname) await del(pathname);
         await sendDiscordNotification({
