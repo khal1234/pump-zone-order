@@ -21,6 +21,7 @@
 | 검증 예시 | 노말 아케이드 `4→3→2→0` · 프리미엄 아케이드 `6→5→4→3→2→0` · 풀송 `4→2` · 리믹스 `3→1`. 결과 0이면 같은 모드 새 크레딧(노말 4/4 · 프리미엄 6/6)으로 리셋. |
 | 앱 사본 | `src/App.tsx` 의 `COST_OF` · `spend()` · `songKind()`. 곡 종류는 계약 `navIndex.channel[title].kind` → `finder.channelSongs` 순, 없으면 아케이드. |
 | 버튼·토스트 | `[플레이 완료]` 문구 `♥N → ♥M` / 리셋 `♥N → 크레딧 완료` + «A 이상 기준» 보조 문구·툴팁. 결과 복귀 · 4초 `되돌리기 ↶`. |
+| 방출(eject) | 정본 `nav_cost.js` 의 `CHAN_NEED` · `eject()`(숏컷 1 · 리믹스 3 · 풀송 4). 풀송/리믹스 채널 안에서 남은 하트로 못 쓰게 되면 로비(홈)로 방출 + «하트가 부족해 홈으로 돌아왔어요» 토스트, 하트 1개면 숏컷 채널 밖에서 방출. 검색 결과·리셋은 그대로, 4초 `되돌리기 ↶`. |
 
 ## 3. 자료 · 검증 태그 · 계약
 
@@ -40,3 +41,4 @@
 | SW 자동 갱신 | `public/sw.js` `SW_VERSION` 범프(+ `?build=` 캐시 이름). `src/main.tsx` 가 `updatefound` · `controllerchange` 에서 1회 새로고침. |
 | 배포 | `main` push → Vercel Production `success` → 라이브 `version.json` · `/sw.js` 버전 확인 → Playwright `390×844`. |
 | 화면 불변식 | 곡 상세 한 화면(390×844) · 콘솔 오류 0 · 가로 넘침 0 · `localStorage` 만 사용. |
+| 테마 바탕 | 다크 `body::before` 는 그대로 · 라이트는 `:root[data-theme="light"] body::before` 에 민트·틸 방사형 + 48px 어두운 틴트 격자(카드 대비 유지). |

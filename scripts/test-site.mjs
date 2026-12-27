@@ -200,6 +200,34 @@ const spendCases = [
 check("nav_cost spend() invariants: arcade 4→3→2→0 · 6→5→4→3→2→0 · full 4→2 · remix 3→1 · shortcut 4→3",
   !!spendFn && spendCases.every(([tokens, kind, expected]) => spendFn(tokens, kind) === expected)
   && spendFn(4, "아케이드", false) === 2 && spendFn(4, "풀송", false) === 0);
+// [플레이 완료] 로비 방출(eject) — 정본 nav_cost.js 의 CHAN_NEED · eject() 를 그대로 떼어 실행해 견준다.
+//   못 쓰는 채널(풀송 4 · 리믹스 3 · 숏컷 1) 안에 두지 않고 로비로 방출 · 하트 1개면 숏컷 채널 밖에서는 방출 · 검색 결과·리셋은 그대로.
+const chanNeedLiteral = appSource.match(/const CHAN_NEED: Record<string, number> = (\{ "숏컷": 1, "리믹스": 3, "풀송": 4 \});/)?.[1];
+const ejectBody = appSource.match(/function ejectKind\(zone: \{ kind: string; key: string \} \| null, remaining: number, returnZone: boolean\): EjectKind \{([\s\S]*?)\n\}/)?.[1];
+const ejectFn = chanNeedLiteral && ejectBody ? new Function("zone", "remaining", "returnZone", `const CHAN_NEED = ${chanNeedLiteral};${ejectBody}`) : null;
+const chan = (kind, key) => ({ kind, key });
+const ejectCases = [
+  [chan("channel", "풀송"), 2, true, "channel"], [chan("channel", "풀송"), 3, true, "channel"], [chan("channel", "풀송"), 4, true, null],
+  [chan("channel", "리믹스"), 1, true, "channel"], [chan("channel", "리믹스"), 2, true, "channel"], [chan("channel", "리믹스"), 3, true, null],
+  [chan("channel", "숏컷"), 1, true, null], [chan("channel", "숏컷"), 0, true, null],
+  [chan("level", "S20"), 1, true, "shortcut"], [chan("series", "XX"), 1, true, "shortcut"], [chan("category", "K-POP"), 1, true, "shortcut"],
+  [chan("level", "S20"), 2, true, null], [null, 1, true, null],
+  [chan("channel", "풀송"), 2, false, null], [chan("channel", "풀송"), 0, true, null],
+];
+const chanNeedObj = chanNeedLiteral ? JSON.parse(chanNeedLiteral) : {};
+const costOfObj = costOfLiteral ? JSON.parse(costOfLiteral) : {};
+check("nav_cost eject() invariants: FULL SONG/REMIX eject below CHAN_NEED · one heart outside SHORT CUT ejects · results and reset stay",
+  !!ejectFn && ejectCases.every(([zone, remaining, returnZone, expected]) => ejectFn(zone, remaining, returnZone) === expected)
+  && Object.keys(chanNeedObj).sort().join(",") === [...new Set(channelKinds)].sort().join(",")
+  && chanNeedObj["숏컷"] === costOfObj["숏컷"] && chanNeedObj["리믹스"] === costOfObj["리믹스"] && chanNeedObj["풀송"] === costOfObj["풀송"]);
+check("play-done eject returns to the lobby with the shortage toast and keeps the zone entry for undo",
+  appSource.includes("const eject = ejectKind(songZone, remaining, returnZone);")
+  && appSource.includes("ejectPending.current = true;")
+  && appSource.includes("if (ejectPending.current) {")
+  && appSource.includes("\" · 하트가 부족해 홈으로 돌아왔어요\"")
+  && appSource.includes("\" · 하트가 1개 남아 숏컷 채널만 고를 수 있어요\"")
+  && appSource.includes("const ejectNote = reset ? \"\"")
+  && appSource.includes("setZoneMark(null);") && appSource.includes("setSongZone(null);"));
 // 1탭 spend() 차감 → 0이면 자동 리셋(노말 4/4 · 프리미엄 6/6) → «< 결과로» 복귀 → 4초 «되돌리기 ↶» (기기 저장만, 서버 호출 없음).
 //   버튼 문구는 «♥4 → ♥3» / 리셋은 «♥2 → 크레딧 완료» + «A 이상 기준» 보조 문구·툴팁.
 check("play-done deducts with spend(), resets the credit at zero, returns to results, and keeps a 4s undo toast locally",
@@ -208,7 +236,7 @@ check("play-done deducts with spend(), resets the credit at zero, returns to res
   && appSource.includes("const playAfter = spend(hearts, playKind);")
   && appSource.includes("const reset = remaining <= 0;") && appSource.includes("const next = reset ? max : remaining;")
   && appSource.includes('`크레딧 완료! ♥${hearts} → 새 크레딧 ♥${next}/${max}`')
-  && appSource.includes('`«${title}» 플레이 완료 · ♥${hearts} → ♥${next}`')
+  && appSource.includes('`«${title}» 플레이 완료 · ♥${hearts} → ♥${next}${ejectNote}`')
   && appSource.includes('`♥${hearts} → 크레딧 완료 · A 이상 기준`') && appSource.includes('`♥${hearts} → ♥${playAfter} · A 이상 기준`')
   && appSource.includes("A 이상(랭크 성공) 기준") && appSource.includes("되돌리기 ↶")
   && appSource.includes("if (returnZone) { history.back(); return; }")
@@ -216,7 +244,18 @@ check("play-done deducts with spend(), resets the credit at zero, returns to res
   && appSource.includes('className="play-done-button"') && appSource.includes('onPlayDone={completePlay}')
   && !appSource.includes("hearts - playCost") && !appSource.includes("PLAY_COST") && !appSource.includes("ARCADE_COST")
   && stylesSource.includes(".play-toast") && stylesSource.includes(".play-done-button"));
-check("service worker version bumped for nav cost", swSource.includes('const SW_VERSION = "2026-12-28-navcost";'));
+check("service worker version bumped for eject", swSource.includes('const SW_VERSION = "2026-12-28-eject";'));
+// 라이트 모드 홈 바탕 — 다크 body::before 처럼 좌우 위쪽 민트·틸 방사형 빛 + 48px 어두운 틴트 격자. 카드 안 대비는 그대로.
+const lightBg = stylesSource.match(/:root\[data-theme="light"\] body::before[\s\S]*?\n\}/)?.[0] ?? "";
+check("light theme adds mint/teal radial glow and a subtle 48px dark-tint grid behind opaque cards",
+  lightBg.includes("radial-gradient(circle at 13% 2%, rgba(16, 152, 118, .24), transparent 29rem)")
+  && lightBg.includes("radial-gradient(circle at 88% 12%, rgba(34, 116, 102, .20), transparent 26rem)")
+  && lightBg.includes("linear-gradient(rgba(16, 48, 42, .052) 1px, transparent 1px)")
+  && lightBg.includes("linear-gradient(90deg, rgba(16, 48, 42, .052) 1px, transparent 1px)")
+  && lightBg.includes("background-size: auto, auto, 48px 48px, 48px 48px, auto;")
+  && stylesSource.includes(':root[data-theme="light"] .app-shell .hero::before')
+  && stylesSource.includes("radial-gradient(circle at 13% 2%, rgba(36, 159, 125, .2), transparent 27rem)")
+  && stylesSource.includes("--surface: #f8fbf9;") && stylesSource.includes("--surface-2: #ffffff;"));
 // RULE_ROUTER.md — 주제별 정본으로 가는 한 장(≤50줄) 라우터이자 공개/비공개 경계 표.
 const ruleRouter = await readFile(resolve("RULE_ROUTER.md"), "utf8").catch(() => "");
 const ruleLines = ruleRouter.trimEnd().split("\n").length;

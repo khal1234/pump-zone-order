@@ -613,6 +613,21 @@ body::before { background: var(--page-bg); background-size: auto; }
 /* 붙는 머리는 같은 고정 바탕을 제 띠 높이만큼 잘라 깐다 — 불투명하면서 바탕 빛과 이음매가 없다(clip-path 가 띠 밖을 자름) */
 .app-shell .hero, .zone-head, .detail-head { background: transparent; box-shadow: none; }
 .app-shell .hero::before, .zone-head::before, .detail-head::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--page-bg), var(--bg); pointer-events: none; }
+/* 라이트 모드 바탕 — 다크 body::before 처럼 좌우 위쪽 민트·틸 방사형 빛 + 48px 격자(흰색 대신 어두운 틴트).
+   다크와 비슷한 강도로 티 나게(방사형 민트 .24 / 틸 .20 · 격자 .052)만 깔고, 카드(--surface · --surface-2) 안의 글자 대비는 그대로 둔다.
+   붙는 머리(hero·zone-head·detail-head)의 ::before 도 같은 바탕을 써서 이음매가 없다. */
+:root[data-theme="light"] body::before,
+:root[data-theme="light"] .app-shell .hero::before,
+:root[data-theme="light"] .zone-head::before,
+:root[data-theme="light"] .detail-head::before {
+  background:
+    radial-gradient(circle at 13% 2%, rgba(16, 152, 118, .24), transparent 29rem),
+    radial-gradient(circle at 88% 12%, rgba(34, 116, 102, .20), transparent 26rem),
+    linear-gradient(rgba(16, 48, 42, .052) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 48, 42, .052) 1px, transparent 1px),
+    var(--page-bg);
+  background-size: auto, auto, 48px 48px, 48px 48px, auto;
+}
 
 /* 단추 면을 한 단 밝게 · 선 대신 옅은 안쪽 빛 + 그림자 · 묶음 색 9%(난이도 = 민트/코랄 · 시리즈 = 금 · 카테고리 = 파랑) — 시안 2 · B */
 .zone-grid button, .zone-song-list button, .heart-control { border-color: transparent; background: var(--tile); box-shadow: var(--tile-shadow); }

@@ -76,6 +76,25 @@ function songKind(contract: PublicContract, title: string): string {
   return kind && COST_OF[kind] ? kind : "아케이드";
 }
 
+// [플레이 완료] 로비 방출(eject) — 정본은 Pump-It-Up/_modding/scripts/nav_cost.js 의 CHAN_NEED · eject() 다(읽기 전용 대조).
+//   남은 하트로 못 쓰는 채널(풀송 4 · 리믹스 3 · 숏컷 1) 안에 사용자를 두지 않는다 — 2026-08-22 사용자 제보
+//   «노말에서 첫 곡 풀 송 하면 … 하트가 풀 송 할 하트가 안되서 뉴튠즈 처음 화면으로 방출 … 하트 1개 남으면 자동으로 숏컷으로 이동».
+//   · 풀송/리믹스 채널 목록에 있었는데 남은 하트가 그 채널의 필요 하트보다 적으면 → 로비(홈)로 방출
+//   · 하트가 1개만 남으면 숏컷 채널 밖에서는 숏컷만 고를 수 있다 → 로비로 방출하고 숏컷만 남았음을 알린다
+//   · 검색 결과(?q=)·딥링크·리셋(remaining<=0 → 4/4 · 6/6 으로 다시 시작)·이미 숏컷 채널 안이면 방출하지 않는다.
+const CHAN_NEED: Record<string, number> = { "숏컷": 1, "리믹스": 3, "풀송": 4 };
+type EjectKind = "channel" | "shortcut" | null;
+function ejectKind(zone: { kind: string; key: string } | null, remaining: number, returnZone: boolean): EjectKind {
+  if (remaining <= 0 || !returnZone) return null;   // 리셋이면 채널을 다시 쓸 수 있고, 딥링크는 기존대로 곡 URL만 지운다
+  if (!zone) return null;                            // 검색 결과·홈(최근 찾기)은 기존대로 복귀
+  if (zone.kind === "channel") {
+    const need = CHAN_NEED[zone.key];
+    if (need && remaining < need) return "channel";
+    if (zone.key === "숏컷") return null;            // 숏컷 채널은 1하트로도 쓸 수 있다 — 커서가 이미 그곳이다
+  }
+  return remaining === 1 ? "shortcut" : null;
+}
+
 // 11-14 점검 — 지금 조건에서 못 고르는 곡이 왜 못 고르는지·무엇을 하면 나오는지. null 이면 지금 고를 수 있다.
 //   하트를 늘려 나오면 그 하트 수, 노말에서 하트를 다 채워도 안 나오면 프리미엄 전용.
 type Unavailable = { hearts: number } | { premium: true } | { never: true };
@@ -437,6 +456,8 @@ export default function App() {
   const [adminOpen, setAdminOpen] = useState(() => new URLSearchParams(location.search).get("admin") === "feedback");
   const searchRef = useRef<HTMLInputElement>(null);
   const [returnZone, setReturnZone] = useState(false);
+  // [플레이 완료] 로비 방출 — history.back() 으로 곡 기록을 되돌린 직후 popstate 가 채널 목록 대신 로비를 열도록 표시한다.
+  const ejectPending = useRef(false);
   // 10-16 «검색으로 들어가면 위치 좌우는 굳이 나올 필요 없어 · 존에서 눌러 들어가면 그 존과 관련시켜 좌우 곡» — 곡을 연 존
   const [songZone, setSongZone] = useState<ZoneSelection | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
@@ -536,6 +557,20 @@ export default function App() {
   useEffect(() => {
     function restoreUrlState() {
       if (!contract) return;
+      if (ejectPending.current) {
+        // [플레이 완료] 방출 — 곡 기록만 되돌리고(«되돌리기 ↶» 뒤 «< 결과로» 가 원래 채널 목록으로 돌아가도록) 화면은 로비(홈)로 보낸다.
+        ejectPending.current = false;
+        setMissingSong(null);
+        setSelectedTitle(null);
+        setQuery("");
+        setTab("search");
+        setZone(null);
+        setZoneMark(null);
+        setSongZone(null);
+        setReturnZone(false);
+        scrollTopNext.current = true;
+        return;
+      }
       const { title, query } = readSongLink(contract);
       setSelectedTitle(title);
       setMissingSong(!title && query ? query : null);
@@ -684,13 +719,25 @@ export default function App() {
     const remaining = spend(hearts, kind);
     const reset = remaining <= 0;
     const next = reset ? max : remaining;
+    const eject = ejectKind(songZone, remaining, returnZone);
+    const inShortcut = Boolean(returnZone && songZone?.kind === "channel" && songZone.key === "숏컷");
+    const ejectNote = reset ? ""
+      : eject === "channel" ? " · 하트가 부족해 홈으로 돌아왔어요"
+      : remaining === 1 && !inShortcut ? " · 하트가 1개 남아 숏컷 채널만 고를 수 있어요"
+      : "";
     creditOverride.current = false;
     playUndo.current = snapshot;
     setHearts(next);
     setPlayToast({
-      text: reset ? `크레딧 완료! ♥${hearts} → 새 크레딧 ♥${next}/${max}` : `«${title}» 플레이 완료 · ♥${hearts} → ♥${next}`,
+      text: reset ? `크레딧 완료! ♥${hearts} → 새 크레딧 ♥${next}/${max}` : `«${title}» 플레이 완료 · ♥${hearts} → ♥${next}${ejectNote}`,
       undo: true,
     });
+    if (eject) {
+      // 못 쓰게 된 채널(풀송·리믹스)·하트 1개에서 숏컷 밖 목록은 로비(홈)로 방출한다 — 곡 기록만 되돌려 두고 화면은 로비로.
+      ejectPending.current = true;
+      history.back();
+      return;
+    }
     if (returnZone) { history.back(); return; }
     setSelectedTitle(null);
     clearSongFromUrl();
