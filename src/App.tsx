@@ -153,17 +153,10 @@ function isEstimatedPosition(contract: PublicContract, kind: LocationItem["kind"
   return false;
 }
 
-function formatTwistSec(sec?: number): string {
-  if (sec === undefined || !Number.isFinite(sec)) return "";
-  const s = Math.max(0, Math.round(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-// chartMeta.twistSec 는 틀기 구간을 합친 시간이 아니라, 채보에서 빠른 틀기(발 교차)가 **처음 나오는 시각(초)**다.
-// (원천 Pump-It-Up `export_public_nav.py` `_fast_first_twist_sec` — 노스텔지어 S5 109.6초 = 1:50.)
-// 라벨 없이 1:50 만 두면 곡 길이나 틀기 총 시간으로 오해되므로 «첫 틀기»를 붙이고 툴팁으로 뜻을 밝힌다.
-const TWIST_SEC_HINT = "채보에서 빠른 틀기(발 교차)가 처음 나오는 시각이에요. 곡 길이나 틀기 구간을 합친 시간이 아닙니다.";
-const TWIST_SEC_ARIA = "빠른 발 교차가 처음 나오는 시각 · 곡 길이 아님";
+// 채보 칩의 성향 태그(chartMeta.tags)는 5key 태그(tagsKo, 가중치 0.5 이상)를 기존 687곡·채보에만 병합한 것이다.
+// 빠른 틀기가 처음 나오는 시각(chartMeta.twistSec)은 대부분 0:06~0:08 이라 변별력이 없어 칩에 표시하지 않는다
+// (계약 데이터에는 호환을 위해 남겨 둠).
+const CHART_TAG_HINT = "채보의 5key 성향 태그";
 
 function locationsFor(contract: PublicContract, title: string, filter: FilterKey): LocationItem[] {
   const index = indexFor(contract);
@@ -874,15 +867,16 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHeart
         if (modeChar === "C") {
           return <span key={chart} className="chart-pill coop" data-mode="C"><b>{display}</b></span>;
         }
+        const metaTags = meta?.tags ?? [];
         const twistTag = meta?.twistTags?.[0];
-        const twistSec = meta?.twistSec;
-        // 일반 «틀기» 태그는 «첫 틀기 시각» 라벨과 같은 말이 되므로 한 번만 보여 준다.
-        const showTwistTag = Boolean(twistTag) && !(twistSec !== undefined && twistTag === "틀기");
+        // 모양 태그(ㄷ자틀기·뒷발 등)를 먼저, 성향 태그를 가중치 순으로, 일반 «틀기»는 맨 뒤에 — 칩에는 최대 3개.
+        const shapeTag = twistTag && twistTag !== "틀기" ? [twistTag] : [];
+        const genericTwist = twistTag === "틀기" ? ["틀기"] : [];
+        const chipTags = [...new Set([...shapeTag, ...metaTags, ...genericTwist])].slice(0, 3);
         return <span key={chart} className="chart-pill" data-mode={modeChar}>
           <b>{display}</b>
           {meta?.const5key !== undefined && <small className="c5k" title="5key 상수">{meta.const5key}</small>}
-          {showTwistTag ? <small className="tw-tag" title="틀기 종류">{twistTag}</small> : null}
-          {twistSec !== undefined && <small className="tw-sec" title={TWIST_SEC_HINT} aria-label={`첫 틀기 ${formatTwistSec(twistSec)} — ${TWIST_SEC_ARIA}`}>첫 틀기 {formatTwistSec(twistSec)}</small>}
+          {chipTags.map((tag) => <small key={tag} className="tw-tag" title={CHART_TAG_HINT}>{tag}</small>)}
         </span>;
       })}
     </div>}

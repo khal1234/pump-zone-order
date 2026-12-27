@@ -36,6 +36,8 @@ export interface ChartMetaEntry {
   const5key?: number;
   twistTags?: string[];
   twistSec?: number;
+  // 5key 성향 태그(tagsKo 가중치 0.5 이상, 상위 3개) — 틀기·체중이동 같은 일반어는 뺀다.
+  tags?: string[];
 }
 
 export interface EstimatedPositions {

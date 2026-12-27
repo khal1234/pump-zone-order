@@ -9,6 +9,7 @@ const contractText = (await readFile(contractPath, "utf8")).trimEnd();
 const contract = JSON.parse(contractText);
 const searchBytes = await readFile(resolve("public/data/nav_search.js"));
 const appSource = await readFile(resolve("src/App.tsx"), "utf8");
+const typesSource = await readFile(resolve("src/types.ts"), "utf8");
 const dataSource = await readFile(resolve("src/data.ts"), "utf8");
 const feedbackSource = await readFile(resolve("src/Feedback.tsx"), "utf8");
 const reminderSource = await readFile(resolve("api/suggestion-reminder.js"), "utf8");
@@ -78,14 +79,22 @@ check("public chartMeta has const5key, twistTags, and twistSec",
   && metaEntries.some((m) => typeof m.const5key === "number")
   && metaEntries.some((m) => Array.isArray(m.twistTags) && m.twistTags.length > 0)
   && metaEntries.some((m) => typeof m.twistSec === "number" && m.twistSec >= 0));
-// twistSec 는 틀기 구간을 합친 시간이 아니라 «빠른 틀기가 처음 나오는 시각(초)» — 노스텔지어 S5 109.6초 = 1:50.
-// 라벨 없이 숫자만 두면 곡 길이/틀기 총 시간으로 오해되므로 «첫 틀기» 라벨과 툴팁(title·aria-label)을 붙인다.
-const nostalgiaS5 = contract.finder.chartMeta?.["노스텔지어"]?.S5;
-check("chart pills label twistSec as first-twist time, not song length",
-  nostalgiaS5?.twistSec === 109.6 && nostalgiaS5?.twistTags === undefined
-  && appSource.includes("const TWIST_SEC_HINT") && appSource.includes("곡 길이나 틀기 구간을 합친 시간이 아닙니다")
-  && appSource.includes("className=\"tw-sec\" title={TWIST_SEC_HINT}")
-  && appSource.includes("첫 틀기 {formatTwistSec(twistSec)}") && appSource.includes("aria-label={`첫 틀기 ${formatTwistSec(twistSec)} — ${TWIST_SEC_ARIA}`}"));
+// 채보 성향 태그 — Pump-It-Up joined_charts.csv 의 5key 태그(tagsKo, 가중치 0.5 이상)를 기존 687곡·채보에만 병합.
+// 일반 «틀기»·«체중이동» 은 빼고, 노스텔지어는 S20 겹발·롱잡·폭타 / S14 고속 / D21 겹발·롱잡·점프 / S3 없음.
+const nostalgiaMeta = contract.finder.chartMeta?.["노스텔지어"];
+check("public chartMeta carries curated 5key trait tags",
+  metaEntries.some((m) => Array.isArray(m.tags) && m.tags.length > 0)
+  && nostalgiaMeta?.S20?.tags?.join(",") === "겹발,롱잡,폭타"
+  && nostalgiaMeta?.S14?.tags?.join(",") === "고속"
+  && nostalgiaMeta?.D21?.tags?.join(",") === "겹발,롱잡,점프"
+  && nostalgiaMeta?.S3?.tags === undefined && nostalgiaMeta?.S5?.tags === undefined
+  && metaEntries.every((m) => (m.tags ?? []).every((tag) => tag !== "틀기" && tag !== "체중이동")));
+// 첫 틀기 시각(twistSec)은 대부분 0:06~0:08 이라 실전 변별력이 없어 칩에서 뺐다.
+// 칩에는 모양 태그 + 성향 태그를 최대 3개만 보여 준다.
+check("chart pills show trait tags and hide the first-twist time",
+  typesSource.includes("tags?: string[]")
+  && appSource.includes("meta?.tags") && appSource.includes("chipTags") && appSource.includes('className="tw-tag"')
+  && !appSource.includes("tw-sec") && !appSource.includes("formatTwistSec") && !appSource.includes("TWIST_SEC"));
 check("UI renders move badges and estimated badges without 3D viewer deeplinks",
   appSource.includes("function ringMove") && appSource.includes("추정 위치")
   && !appSource.includes("viewerDeepLink") && !appSource.includes("stage.html") && !appSource.includes('className="p3d"'));
