@@ -160,16 +160,23 @@ const CHART_TAG_HINT = "채보의 5key 성향 태그";
 
 // 코옵(CO-OP) — 채보 이름 C2~C5 의 숫자는 «인원 수»다. 난이도존(싱글/더블)처럼 채보별 위치(navIndex.levels)는 계약에 없고,
 // 곡마다 한 자리인 CO-OP 채널 차례(finder.coopSongs, 135칸)만 있다. 그 위치는 보여 주고, 없는 위치 숫자는 지어내지 않는다.
+// overrides.ts 가 공지 신곡을 coopSongs 에 덧붙일 때는 n 에 채널 위치가 아니라 인원 수가 들어간다 — peopleSrc 가 있는 계약 원본 행만 채널 위치로 본다.
+function coopPeopleOf(chart: string): string {
+  const digits = chart.match(/\d+/g);
+  return digits ? digits[digits.length - 1] : "";
+}
 function coopList(contract: PublicContract): Array<{ n: number; t: string; people?: string }> {
-  return (contract.finder.coopSongs ?? []).slice().sort((a, b) => a.n - b.n);
+  return (contract.finder.coopSongs ?? []).filter((entry) => entry.peopleSrc !== undefined).slice().sort((a, b) => a.n - b.n);
 }
 function coopFor(contract: PublicContract, title: string): { position: number; total: number; people: string } | null {
   const list = contract.finder.coopSongs ?? [];
   const hit = list.find((entry) => entry.t === title);
-  if (!hit) return null;
+  if (!hit || hit.peopleSrc === undefined) return null;
+  const total = list.reduce((max, entry) => (entry.peopleSrc !== undefined ? Math.max(max, entry.n) : max), 0);
+  if (!total || !hit.n) return null;
   const charts = contract.navIndex.chartsOf[title] ?? contract.finder.chartsOf?.[title] ?? [];
-  const cChart = charts.find((chart) => chart.startsWith("C"));
-  return { position: hit.n, total: list.length, people: hit.people || (cChart ? cChart.slice(1) : "") };
+  const cChart = charts.find((chart) => /^C/i.test(chart));
+  return { position: hit.n, total, people: hit.people || (cChart ? coopPeopleOf(cChart) : "") };
 }
 
 function locationsFor(contract: PublicContract, title: string, filter: FilterKey): LocationItem[] {
@@ -865,7 +872,7 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
   const folds = contract.navIndex.levelFold ?? {};
   const chartMeta = contract.finder.chartMeta?.[title];
   const coop = coopFor(contract, title);
-  const cCharts = charts.filter((chart) => chart.startsWith("C"));
+  const cCharts = charts.filter((chart) => /^C/i.test(chart));
   const requested = new URLSearchParams(location.search).getAll("chart").map((s) => s.trim().toUpperCase());
   const target = requested.length === 1 && charts.includes(requested[0])
     ? locations.find((item) => item.kind === "level" && item.listKey === (folds[requested[0]] ?? requested[0]))
@@ -913,7 +920,7 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
         const meta = chartMeta?.[chart];
         if (modeChar === "C") {
           // C2~C5 = 코옵 인원 수. 위치가 있으면 CO-OP 채널 몇 번째인지, 없으면 «위치 미집계»라고만 적는다(숫자를 지어내지 않는다).
-          const people = chart.slice(1);
+          const people = coopPeopleOf(chart);
           const where = coop ? `코옵 ${people}인 채보 · CO-OP 채널 ${coop.position}/${coop.total}` : `코옵 ${people}인 채보 · CO-OP 채널 위치 미집계`;
           return <span key={chart} className="chart-pill" data-mode="C" title={where}><b>{display}</b><small className="coop-people">코옵 {people}인</small></span>;
         }
@@ -930,7 +937,7 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
         </span>;
       })}
     </div>}
-    {cCharts.length > 0 && !coop && <p className="coop-note">코옵 {cCharts[0].slice(1)}인 채보 · CO-OP 채널 위치 미집계</p>}
+    {cCharts.length > 0 && !coop && <p className="coop-note">코옵 {coopPeopleOf(cCharts[0])}인 채보 · CO-OP 채널 위치 미집계</p>}
     {locations.length ? <>
       {/* 10-16 «14 15 16 을 빼라는거지 · 앞곡 뒷곡 나오는거 목록 빼라는건 아닌데 · 싱글 바로 위에» — 번호·«찾는 곡» 줄 없이 곡 이름만 */}
       {/* 10-16 «어떤거 기준으로 아포칼립스 앞이 추격인진 모르네 · 곡 이름 바로 밑 가운데에» — 앞뒤 곡의 기준 존·번호 */}

@@ -51,7 +51,7 @@ export interface FinderData {
   catSongs: Record<string, string[]>;
   categoryMirrors?: Record<string, string>;
   channelSongs: Record<string, string[]>;
-  coopSongs: Array<{ t: string; n: number; people?: string }>;
+  coopSongs: Array<{ t: string; n: number; people?: string; peopleSrc?: string; peopleUnknown?: boolean }>;
   modeSongs?: Record<string, string[]>;
   modeRows?: Record<string, string[]>;
   levelSongs: Record<string, FinderEntry[]>;

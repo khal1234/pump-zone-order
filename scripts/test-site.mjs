@@ -168,7 +168,7 @@ check("co-op uses the CO-OP channel list and never invents C-zone positions",
   && contract.navIndex.chartsOf["8 6"].includes("C2")
   && !Object.keys(contract.navIndex.levels).some((key) => /\|C\d/.test(key))
   && appSource.includes("function coopFor") && appSource.includes('{ label: "코옵"') && appSource.includes("위치 미집계")
-  && appSource.includes("coopSongs"));
+  && appSource.includes("coopSongs") && appSource.includes("peopleSrc !== undefined"));
 check("co-op chips are amber in both themes and detail level rows are a compact 2-col grid",
   stylesSource.includes("--coop:") && stylesSource.includes('data-mode="C"') && !stylesSource.includes(".chart-pill.coop")
   && stylesSource.includes(".route-options.level-grid") && stylesSource.includes("repeat(2, minmax(0, 1fr))")
