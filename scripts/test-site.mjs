@@ -174,29 +174,59 @@ check("co-op chips are amber in both themes and detail level rows are a compact 
   && stylesSource.includes(".route-options.level-grid") && stylesSource.includes("repeat(2, minmax(0, 1fr))")
   && appSource.includes("level-grid") && appSource.includes("detail-credit-chip"));
 
-// [플레이 완료] 하트 소모 — 기존 heartsToFilter(4 전체 · 3 풀송 제외 · 2 풀송·리믹스 제외 · 1 숏컷만)에서 거꾸로 읽은 값.
-//   숏컷 1 · 아케이드 2 · 리믹스 3 · 풀송 4 — 코드의 PLAY_COST 와 계약의 채널 분류가 같은지 확인한다.
+// [플레이 완료] 하트 공식 — 정본은 Pump-It-Up/_modding/scripts/nav_cost.js 의 COST_OF · spend().
+//   숏컷 1 · 아케이드 2 · 리믹스 3 · 풀송 4 — 코드의 COST_OF 와 계약의 채널 분류가 같은지 확인한다.
 const channelKind = (title) => contract.navIndex.channel[title]?.kind;
 const channelKinds = Object.values(contract.navIndex.channel).map((row) => row.kind);
-check("play-done heart cost reuses the heart-filter tiers (shortcut 1 · arcade 2 · remix 3 · full song 4)",
-  appSource.includes('const PLAY_COST: Record<string, number> = { "숏컷": 1, "리믹스": 3, "풀송": 4 };')
-  && appSource.includes("const ARCADE_COST = 2;")
-  && appSource.includes("function songCost(contract: PublicContract, title: string): number")
+check("play-done heart cost uses the canonical COST_OF (shortcut 1 · arcade 2 · remix 3 · full song 4)",
+  appSource.includes('const COST_OF: Record<string, number> = { "숏컷": 1, "아케이드": 2, "리믹스": 3, "풀송": 4 };')
+  && appSource.includes("function spend(tokens: number, kind: string, rankOk = true): number")
+  && appSource.includes("function songKind(contract: PublicContract, title: string): string")
   && channelKind("유포리아닉 - SHORT CUT -") === "숏컷"
   && channelKind("패러독스") === "리믹스"
   && channelKind("굿 나이트 - FULL SONG -") === "풀송"
   && channelKind("노스텔지어") === undefined
   && channelKinds.length === 117 && channelKinds.every((kind) => ["숏컷", "리믹스", "풀송"].includes(kind)));
-// 1탭 차감 → 0이면 자동 리셋(노말 4/4 · 프리미엄 6/6) → «< 결과로» 복귀 → 4초 «되돌리기 ↶» (기기 저장만, 서버 호출 없음).
-check("play-done deducts, resets the credit at zero, returns to results, and keeps a 4s undo toast locally",
+// 빌드 차단 불변식 — App.tsx 의 COST_OF · spend() 를 그대로 떼어 실행해 정본 nav_cost.js 의 검증 예시와 견준다.
+//   노말 아케이드 4→3→2→0(3곡) · 프리미엄 아케이드 6→5→4→3→2→0(5곡) · 풀송 4→2 · 리믹스 3→1.
+const costOfLiteral = appSource.match(/const COST_OF: Record<string, number> = (\{ "숏컷": 1, "아케이드": 2, "리믹스": 3, "풀송": 4 \});/)?.[1];
+const spendBody = appSource.match(/function spend\(tokens: number, kind: string, rankOk = true\): number \{([\s\S]*?)\n\}/)?.[1];
+const spendFn = costOfLiteral && spendBody ? new Function("tokens", "kind", "rankOk", `const COST_OF = ${costOfLiteral};${spendBody}`) : null;
+const spendCases = [
+  [4, "아케이드", 3], [3, "아케이드", 2], [2, "아케이드", 0],
+  [6, "아케이드", 5], [5, "아케이드", 4],
+  [4, "풀송", 2], [3, "리믹스", 1], [4, "리믹스", 2], [4, "숏컷", 3], [1, "숏컷", 0],
+];
+check("nav_cost spend() invariants: arcade 4→3→2→0 · 6→5→4→3→2→0 · full 4→2 · remix 3→1 · shortcut 4→3",
+  !!spendFn && spendCases.every(([tokens, kind, expected]) => spendFn(tokens, kind) === expected)
+  && spendFn(4, "아케이드", false) === 2 && spendFn(4, "풀송", false) === 0);
+// 1탭 spend() 차감 → 0이면 자동 리셋(노말 4/4 · 프리미엄 6/6) → «< 결과로» 복귀 → 4초 «되돌리기 ↶» (기기 저장만, 서버 호출 없음).
+//   버튼 문구는 «♥4 → ♥3» / 리셋은 «♥2 → 크레딧 완료» + «A 이상 기준» 보조 문구·툴팁.
+check("play-done deducts with spend(), resets the credit at zero, returns to results, and keeps a 4s undo toast locally",
   appSource.includes("function completePlay(title: string)") && appSource.includes("function undoPlayDone()")
-  && appSource.includes("const PLAY_UNDO_MS = 4000;") && appSource.includes("const reset = remaining <= 0;") && appSource.includes("const next = reset ? max : remaining;")
-  && appSource.includes("크레딧 완료! 하트 ${next}/${max}${max === 6 ? \"으로\" : \"로\"} 새로 시작했어요")
-  && appSource.includes("되돌리기 ↶") && appSource.includes("if (returnZone) { history.back(); return; }")
+  && appSource.includes("const PLAY_UNDO_MS = 4000;") && appSource.includes("const remaining = spend(hearts, kind);")
+  && appSource.includes("const playAfter = spend(hearts, playKind);")
+  && appSource.includes("const reset = remaining <= 0;") && appSource.includes("const next = reset ? max : remaining;")
+  && appSource.includes('`크레딧 완료! ♥${hearts} → 새 크레딧 ♥${next}/${max}`')
+  && appSource.includes('`«${title}» 플레이 완료 · ♥${hearts} → ♥${next}`')
+  && appSource.includes('`♥${hearts} → 크레딧 완료 · A 이상 기준`') && appSource.includes('`♥${hearts} → ♥${playAfter} · A 이상 기준`')
+  && appSource.includes("A 이상(랭크 성공) 기준") && appSource.includes("되돌리기 ↶")
+  && appSource.includes("if (returnZone) { history.back(); return; }")
   && appSource.includes("creditOverride.current = false;") && appSource.includes("history.pushState(snapshot.state, \"\", snapshot.url)")
   && appSource.includes('className="play-done-button"') && appSource.includes('onPlayDone={completePlay}')
+  && !appSource.includes("hearts - playCost") && !appSource.includes("PLAY_COST") && !appSource.includes("ARCADE_COST")
   && stylesSource.includes(".play-toast") && stylesSource.includes(".play-done-button"));
-check("service worker version bumped for play-done", swSource.includes('const SW_VERSION = "2026-12-28-play-done";'));
+check("service worker version bumped for nav cost", swSource.includes('const SW_VERSION = "2026-12-28-navcost";'));
+// RULE_ROUTER.md — 주제별 정본으로 가는 한 장(≤50줄) 라우터이자 공개/비공개 경계 표.
+const ruleRouter = await readFile(resolve("RULE_ROUTER.md"), "utf8").catch(() => "");
+const ruleLines = ruleRouter.trimEnd().split("\n").length;
+check("RULE_ROUTER.md routes to canonical sources in one page (<=50 lines, no private backlinks)",
+  ruleLines > 0 && ruleLines <= 50
+  && ruleRouter.includes("Pump-It-Up/_modding/scripts/nav_cost.js")
+  && ruleRouter.includes("joined_charts.csv") && ruleRouter.includes("skill_tags.csv")
+  && ruleRouter.includes("scripts/sync-site-data.mjs") && ruleRouter.includes("public/data/current.json")
+  && ruleRouter.includes("public/sw.js") && ruleRouter.includes("SW_VERSION") && ruleRouter.includes("scripts/test-site.mjs")
+  && !/예인|김용섭|pump-next-plan|https?:\/\//.test(ruleRouter));
 
 await import("../public/data/nav_search.js");
 const search = globalThis.NAV_SEARCH;

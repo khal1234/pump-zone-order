@@ -56,16 +56,24 @@ function heartsToFilter(mode: CreditMode, hearts: number): FilterKey {
   return `${premium}onlyshort` as FilterKey;
 }
 
-// [플레이 완료] 하트 소모 — 기존 heartsToFilter(하트 4 전체 · 3 풀송 제외 · 2 풀송·리믹스 제외 · 1 숏컷만)를 거꾸로 읽은 값이다.
-//   숏컷 1 · 아케이드(기본) 2 · 리믹스 3 · 풀송 4. 곡 종류는 계약의 채널(navIndex.channel.kind)이 정본이고,
-//   없으면 finder.channelSongs 목록으로 확인한다. 어느 쪽에도 없으면 일반(아케이드) 곡이다.
-const PLAY_COST: Record<string, number> = { "숏컷": 1, "리믹스": 3, "풀송": 4 };
-const ARCADE_COST = 2;
+// [플레이 완료] 하트 공식 — 정본은 Pump-It-Up/_modding/scripts/nav_cost.js 의 COST_OF · spend() 다(읽기 전용 대조).
+//   소모: 숏컷 1 · 아케이드 2 · 리믹스 3 · 풀송 4. A 이상(rankOk)이면 소모의 절반(내림)을 회복하되,
+//   아케이드는 남은 하트가 0 이하(소모==보유 포함)면 회복 없이 0 이고, 풀송·리믹스는 소모==보유여도 회복한다.
+//   검증 예시: 노말 아케이드 4→3→2→0 · 프리미엄 아케이드 6→5→4→3→2→0 · 풀송 4→2 · 리믹스 3→1.
+//   곡 종류는 계약의 채널(navIndex.channel.kind)이 정본이고, 없으면 finder.channelSongs 목록으로 확인한다.
+//   어느 쪽에도 없으면 일반(아케이드) 곡이다.
+const COST_OF: Record<string, number> = { "숏컷": 1, "아케이드": 2, "리믹스": 3, "풀송": 4 };
 const PLAY_UNDO_MS = 4000;
-function songCost(contract: PublicContract, title: string): number {
+function spend(tokens: number, kind: string, rankOk = true): number {
+  const c = COST_OF[kind] || 2;
+  let t = tokens - c;
+  if (rankOk !== false && !(kind === "아케이드" && t <= 0)) t += Math.floor(c / 2);
+  return Math.max(0, t);
+}
+function songKind(contract: PublicContract, title: string): string {
   const kind = contract.navIndex.channel[title]?.kind
-    ?? Object.keys(PLAY_COST).find((key) => (contract.finder.channelSongs[key] ?? []).includes(title));
-  return (kind && PLAY_COST[kind]) || ARCADE_COST;
+    ?? Object.keys(COST_OF).find((key) => key !== "아케이드" && (contract.finder.channelSongs[key] ?? []).includes(title));
+  return kind && COST_OF[kind] ? kind : "아케이드";
 }
 
 // 11-14 점검 — 지금 조건에서 못 고르는 곡이 왜 못 고르는지·무엇을 하면 나오는지. null 이면 지금 고를 수 있다.
@@ -663,23 +671,24 @@ export default function App() {
     requestAnimationFrame(() => searchRef.current?.focus());
   }
 
-  // [플레이 완료] 1탭 — 곡 종류별 하트만큼 차감하고 바로 «< 결과로» 화면으로 돌아간다.
+  // [플레이 완료] 1탭 — 정본 spend() 로 하트를 차감(A 이상 회복 포함)하고 바로 «< 결과로» 화면으로 돌아간다.
   //   남은 하트가 0이 되면 같은 모드의 새 크레딧(노말 4/4 · 프리미엄 6/6)으로 자동 리셋한다.
   //   서버·로그인 없이 이 기기의 localStorage(pump-zone-credit · pump-zone-hearts)에만 남는다.
   function completePlay(title: string) {
     if (!contract) return;
-    const cost = songCost(contract, title);
+    const kind = songKind(contract, title);
+    const cost = COST_OF[kind];
     if (hearts < cost) return;
     const snapshot: PlaySnapshot = { title, mode: creditMode, hearts, songZone, returnZone, state: history.state, url: location.href };
     const max = MODE_MAX[creditMode];
-    const remaining = hearts - cost;
+    const remaining = spend(hearts, kind);
     const reset = remaining <= 0;
     const next = reset ? max : remaining;
     creditOverride.current = false;
     playUndo.current = snapshot;
     setHearts(next);
     setPlayToast({
-      text: reset ? `크레딧 완료! 하트 ${next}/${max}${max === 6 ? "으로" : "로"} 새로 시작했어요` : `«${title}» 플레이 완료 · 하트 ${next}/${max}`,
+      text: reset ? `크레딧 완료! ♥${hearts} → 새 크레딧 ♥${next}/${max}` : `«${title}» 플레이 완료 · ♥${hearts} → ♥${next}`,
       undo: true,
     });
     if (returnZone) { history.back(); return; }
@@ -947,16 +956,18 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
     ? locations.find((item) => item.kind === "level" && item.listKey === (folds[requested[0]] ?? requested[0]))
     : undefined;
   const isSeriesEst = Boolean(contract.finder.estimated?.series.includes(title) || Object.values(contract.finder.estimated?.categories ?? {}).some((list) => list.includes(title)));
-  // [플레이 완료] — 곡 종류별 하트 소모(숏컷 1 · 일반 2 · 리믹스 3 · 풀송 4)와 차감 뒤 남을 하트를 먼저 보여 준다.
-  const playCost = songCost(contract, title);
+  // [플레이 완료] — 곡 종류별 소모(COST_OF)와 정본 spend() 로 차감 뒤 하트를 먼저 보여 준다.
+  //   A 이상(랭크 성공) 기준이며, 0이 되면 새 크레딧으로 리셋된다.
+  const playKind = songKind(contract, title);
+  const playCost = COST_OF[playKind];
   const playMax = MODE_MAX[mode];
-  const afterHearts = hearts - playCost;
+  const playAfter = spend(hearts, playKind);
   const canPlay = locations.length > 0 && hearts >= playCost;
   const playHint = hearts < playCost
     ? `하트가 부족해요 · ♥${playCost} 필요`
     : locations.length === 0 ? "지금 조건에서는 고를 수 없어요"
-    : afterHearts <= 0 ? `♥${playCost} 차감 · 새 크레딧 ${playMax}/${playMax}`
-    : `♥${playCost} 차감 · 남은 ♥${afterHearts}/${playMax}`;
+    : playAfter <= 0 ? `♥${hearts} → 크레딧 완료 · A 이상 기준`
+    : `♥${hearts} → ♥${playAfter} · A 이상 기준`;
 
   async function share() {
     const shared = new URLSearchParams({ song: title });
@@ -1050,7 +1061,8 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
     {/* 10-16 «위치 근거는 유저들한테 중요하지 않아 빼» */}
     <div className="play-done-bar">
       <button className="play-done-button" onClick={() => onPlayDone(title)} disabled={!canPlay}
-        aria-label={canPlay ? `플레이 완료 — 하트 ${playCost}개 차감, ${afterHearts <= 0 ? `새 크레딧 하트 ${playMax}/${playMax}` : `남은 하트 ${afterHearts}/${playMax}`}` : undefined}>
+        title={canPlay ? "A 이상(랭크 성공) 기준 — 소모한 하트의 절반(내림)을 회복해요. 아케이드는 남은 하트가 0이 되면 회복 없이 새 크레딧으로 시작해요." : undefined}
+        aria-label={canPlay ? `플레이 완료 — A 이상 기준, 하트 ${hearts}개에서 ${playAfter <= 0 ? `새 크레딧 하트 ${playMax}/${playMax}` : `하트 ${playAfter}개`}` : undefined}>
         <span className="play-done-mark" aria-hidden="true">✓</span>
         <strong>플레이 완료</strong>
         <small>{playHint}</small>
