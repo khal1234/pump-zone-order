@@ -12,6 +12,7 @@ const appSource = await readFile(resolve("src/App.tsx"), "utf8");
 const typesSource = await readFile(resolve("src/types.ts"), "utf8");
 const dataSource = await readFile(resolve("src/data.ts"), "utf8");
 const feedbackSource = await readFile(resolve("src/Feedback.tsx"), "utf8");
+const stylesSource = await readFile(resolve("src/styles.css"), "utf8");
 const reminderSource = await readFile(resolve("api/suggestion-reminder.js"), "utf8");
 
 const titles0 = new Set(contract.songs.map((song) => song.title));
@@ -144,6 +145,34 @@ check("pwa manifest links icons and service worker registers",
   && mainSource.includes("serviceWorker.register") && manifest.icons.length >= 3 && manifest.start_url === "/" && manifest.display === "standalone");
 check("service worker keeps html network-first and cleans old caches",
   swSource.includes('request.mode === "navigate"') && swSource.includes('keys.filter((key) => key.startsWith("pzf-") && key !== CACHE)') && swSource.includes("/assets/") && swSource.includes("/data/"));
+// 11-14 주인 «갱신된 거고 예전 버전이면 강제 새로고침 좀 하게 해 달라» — sw.js 가 HTML·current.json 을 no-store 네트워크 우선으로 받고, 새 워커가 뜨면 화면이 한 번 자동 새로고침한다.
+check("service worker fetches html and current.json fresh (no-store) and skips waiting",
+  swSource.includes('cache: "no-store"') && swSource.includes("HASHED_CONTRACT") && swSource.includes("/data/current.json")
+  && swSource.includes("self.skipWaiting()") && swSource.includes("self.clients.claim()") && swSource.includes("SW_VERSION")
+  && mainSource.includes('"controllerchange"') && mainSource.includes("reloaded") && mainSource.includes("updatefound")
+  && mainSource.includes("reg.update()"));
+// 11-14 skill_tags.csv 의 «달리기» 35건 매칭(정확 일치) — 3개가 꽉 찬 22건은 3번째를 바꾸지 않고, 자리 있는 13건에만 맨 뒤에 붙였다.
+check("run tags merged only where a slot was free (13 added, full triples untouched)",
+  contract.finder.chartMeta["설탕음모론"]?.D20?.tags?.join(",") === "체력,폭타,달리기"
+  && contract.finder.chartMeta["호랑풍류가"]?.D22?.tags?.join(",") === "하프,달리기"
+  && contract.finder.chartMeta["바로크 바이러스"]?.D21?.tags?.join(",") === "달리기"
+  && contract.finder.chartMeta["유포리아닉"]?.S19?.tags?.join(",") === "체력,겹발,달리기"
+  && contract.finder.chartMeta["유포리아닉"]?.D18?.tags?.join(",") === "폭타,체력,하프"
+  && contract.finder.chartMeta["고민중독"]?.S20?.tags?.join(",") === "체력,떨기,폭타"
+  && metaEntries.filter((m) => (m.tags ?? []).includes("달리기")).length === 13
+  && metaEntries.every((m) => (m.tags ?? []).length <= 3));
+// 코옵(C2~C5) — 채보별 난이도존 위치(navIndex.levels 의 C*)는 없고, CO-OP 채널 135칸(finder.coopSongs)만 있다.
+check("co-op uses the CO-OP channel list and never invents C-zone positions",
+  (contract.finder.coopSongs ?? []).length === 135
+  && contract.finder.coopSongs.find((c) => c.t === "8 6")?.n === 106
+  && contract.navIndex.chartsOf["8 6"].includes("C2")
+  && !Object.keys(contract.navIndex.levels).some((key) => /\|C\d/.test(key))
+  && appSource.includes("function coopFor") && appSource.includes('{ label: "코옵"') && appSource.includes("위치 미집계")
+  && appSource.includes("coopSongs"));
+check("co-op chips are amber in both themes and detail level rows are a compact 2-col grid",
+  stylesSource.includes("--coop:") && stylesSource.includes('data-mode="C"') && !stylesSource.includes(".chart-pill.coop")
+  && stylesSource.includes(".route-options.level-grid") && stylesSource.includes("repeat(2, minmax(0, 1fr))")
+  && appSource.includes("level-grid") && appSource.includes("detail-credit-chip"));
 
 await import("../public/data/nav_search.js");
 const search = globalThis.NAV_SEARCH;

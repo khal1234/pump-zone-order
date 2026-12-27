@@ -14,6 +14,8 @@
   --coral: #ff8d73;
   --gold: #f1cf77;
   --blue: #82b9ff;
+  /* 코옵(CO-OP) 앰버 — 딥그린 배경 위 대비 9.2:1 */
+  --coop: #ffbe4f;
   --shadow: 0 24px 70px rgba(0, 0, 0, .28);
   --on-mint: #082019;
   --well: rgba(5, 12, 13, .18);
@@ -34,6 +36,8 @@
   --coral: #c9513b;
   --gold: #98711a;
   --blue: #2d65a8;
+  /* 밝은 판 코옵 앰버 — 흰 칸 위 대비 5.9:1, 앰버 칩 바탕 위 5.0:1 */
+  --coop: #8a5a00;
   --shadow: 0 24px 70px rgba(46, 76, 67, .13);
   /* 밝은 판: 진한 초록 위 어두운 글자가 안 읽히고(#082019 on #087d61), 어두운 판용 칸 바탕이 회색 덩어리로 보였다(10-16 사용자) */
   --on-mint: #ffffff;
@@ -687,9 +691,53 @@ button.drop[data-on="0"] span:nth-of-type(1), button.drop[data-on="1"] span:nth-
 .chart-pill[data-mode="S"] b { color: var(--coral); }
 .chart-pill[data-mode="D"] { border-color: color-mix(in srgb, var(--mint) 45%, var(--line)); }
 .chart-pill[data-mode="D"] b { color: var(--mint); }
-.chart-pill.coop { opacity: .7; cursor: default; }
+/* 코옵 칩(C2~C5) — 회색 약어가 아니라 앰버 칩 «C2 코옵 2인» */
+.chart-pill[data-mode="C"] { border-color: color-mix(in srgb, var(--coop) 55%, var(--line)); background: color-mix(in srgb, var(--coop) 12%, var(--tile)); }
+.chart-pill[data-mode="C"] b { color: var(--coop); }
+.chart-pill .coop-people { color: var(--coop); font-size: 10px; font-weight: 800; white-space: nowrap; }
+.coop-note { margin: -4px 0 8px; color: var(--coop); font-size: 11px; font-weight: 700; }
 .chart-pill .c5k { color: var(--muted); font-size: 11px; font-weight: 600; }
 .chart-pill .tw-tag { color: var(--gold); font-size: 10px; font-weight: 700; white-space: nowrap; }
+
+/* 11-14 주인 «곡 상세 화면 상단 압축» — 상세 머리 도구 줄(크레딧 칩 · 검색 · 공유)과 접힌 크레딧 바 */
+.detail-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; margin-right: 0; }
+.detail-credit-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--mint) 38%, var(--line)); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.detail-credit-chip em { color: var(--coral); font-style: normal; font-weight: 800; }
+.detail-credit-chip.open { border-color: var(--mint); background: var(--mint-soft); }
+.detail-search { width: 34px; height: 34px; border-radius: 11px; flex: none; }
+.detail-search svg { width: 15px; height: 15px; }
+.detail-credit { padding: 6px 0 2px; }
+.detail-credit .credit-control { margin: 0 auto; }
+/* 11-14 주인 «세로로 스크롤 길게 빼는 구조… 한 화면 안에» — 싱글·더블·코옵 존 목록을 2열 컴팩트 그리드로 */
+.route-row.level { display: block; padding: 7px 11px; }
+.route-row.level h3 { margin: 0 0 4px; font-size: 10px; letter-spacing: .05em; }
+.route-options.level-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.route-options.level-grid button { min-width: 0; flex-wrap: nowrap; gap: 5px; padding: 6px 9px; border-radius: 9px; }
+.route-options.level-grid strong { font-size: 12px; flex: none; min-width: 0; white-space: nowrap; }
+.route-options.level-grid span { font-size: 11px; }
+.route-options.level-grid span b { font-size: 16px; }
+.route-options.level-grid .move-badge, .route-options.level-grid .est-badge { padding: 1px 5px; font-size: 9px; flex: none; }
+.route-options button[data-tone="coop"] { border-color: color-mix(in srgb, var(--coop) 50%, var(--line)); background: color-mix(in srgb, var(--coop) 10%, var(--bg)); }
+.route-options button[data-tone="coop"] strong { color: var(--coop); }
+@media (max-width: 560px) {
+  .detail-head { padding-top: 0; }
+  .detail-head h2 { margin-top: 2px; font-size: 19px; }
+  .detail-view .chart-pills-bar { margin: 5px 0 7px; gap: 5px; }
+  .detail-view .chart-pill { padding: 4px 8px; font-size: 11px; gap: 4px; }
+  .detail-view .route-groups { border-radius: 14px; }
+  .detail-view .route-row { padding: 6px 9px; }
+  .route-row.level h3 { margin-bottom: 3px; }
+  .route-options.level-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .route-options.level-grid button { padding: 5px 6px; gap: 3px; }
+  .route-options.level-grid strong { font-size: 11px; }
+  .route-options.level-grid span { font-size: 9.5px; }
+  .route-options.level-grid span b { font-size: 14px; }
+  .route-options.level-grid .move-badge, .route-options.level-grid .est-badge { padding: 1px 3px; font-size: 8.5px; letter-spacing: -.02em; }
+  .detail-tools { gap: 5px; }
+  .detail-credit-chip { min-height: 32px; padding: 0 9px; font-size: 10.5px; }
+  .detail-search { width: 32px; height: 32px; }
+  .detail-bar .back-button, .detail-bar .share-button { padding: 7px 9px; }
+}
 
 .feedback-photo-picker {
   margin-top: 10px; display: flex; flex-direction: column; gap: 8px;

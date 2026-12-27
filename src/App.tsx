@@ -153,10 +153,24 @@ function isEstimatedPosition(contract: PublicContract, kind: LocationItem["kind"
   return false;
 }
 
-// 채보 칩의 성향 태그(chartMeta.tags)는 5key 태그(tagsKo, 가중치 0.5 이상)를 기존 687곡·채보에만 병합한 것이다.
+// 채보 칩의 성향 태그(chartMeta.tags)는 5key 태그(tagsKo, 가중치 0.5 이상)와 skill_tags.csv 의 달리기를 기존 687곡·채보에만 병합한 것이다.
 // 빠른 틀기가 처음 나오는 시각(chartMeta.twistSec)은 대부분 0:06~0:08 이라 변별력이 없어 칩에 표시하지 않는다
 // (계약 데이터에는 호환을 위해 남겨 둠).
 const CHART_TAG_HINT = "채보의 5key 성향 태그";
+
+// 코옵(CO-OP) — 채보 이름 C2~C5 의 숫자는 «인원 수»다. 난이도존(싱글/더블)처럼 채보별 위치(navIndex.levels)는 계약에 없고,
+// 곡마다 한 자리인 CO-OP 채널 차례(finder.coopSongs, 135칸)만 있다. 그 위치는 보여 주고, 없는 위치 숫자는 지어내지 않는다.
+function coopList(contract: PublicContract): Array<{ n: number; t: string; people?: string }> {
+  return (contract.finder.coopSongs ?? []).slice().sort((a, b) => a.n - b.n);
+}
+function coopFor(contract: PublicContract, title: string): { position: number; total: number; people: string } | null {
+  const list = contract.finder.coopSongs ?? [];
+  const hit = list.find((entry) => entry.t === title);
+  if (!hit) return null;
+  const charts = contract.navIndex.chartsOf[title] ?? contract.finder.chartsOf?.[title] ?? [];
+  const cChart = charts.find((chart) => chart.startsWith("C"));
+  return { position: hit.n, total: list.length, people: hit.people || (cChart ? cChart.slice(1) : "") };
+}
 
 function locationsFor(contract: PublicContract, title: string, filter: FilterKey): LocationItem[] {
   const index = indexFor(contract);
@@ -196,6 +210,10 @@ function locationsFor(contract: PublicContract, title: string, filter: FilterKey
   const channel = nav.channel[title];
   if (channel && channelAvailable(channel.kind, filter)) {
     items.push({ id: `channel:${channel.kind}`, kind: "channel", label: `${channel.kind} 채널`, sublabel: "전용 채널", position: channel.pos, total: channel.total, listKey: channel.kind });
+  }
+  const coop = coopFor(contract, title);
+  if (coop) {
+    items.push({ id: "channel:CO-OP", kind: "channel", label: coop.people ? `코옵 ${coop.people}인` : "코옵", sublabel: "코옵", position: coop.position, total: coop.total, listKey: "CO-OP" });
   }
   for (const [mode, list] of Object.entries(contract.finder.modeSongs ?? {})) {
     const index = list.indexOf(title);
@@ -263,6 +281,7 @@ function listFor(contract: PublicContract, location: LocationItem, filter: Filte
       .sort((a, b) => a.position - b.position);
   }
   if (location.kind === "channel") {
+    if (location.listKey === "CO-OP") return coopList(contract).map((entry) => ({ title: entry.t, position: entry.n }));
     return (finder.channelSongs[location.listKey] ?? finder.modeSongs?.[location.listKey] ?? finder.modeRows?.[location.listKey] ?? []).map((title, index) => ({ title, position: index + 1 }));
   }
   return categoryEntries(contract, location.listKey, filter).map(({ title, position }) => ({ title, position }));
@@ -343,6 +362,10 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); } catch { return []; }
   });
   const [light, setLight] = useState(() => { try { return localStorage.getItem("pump-zone-theme") === "light"; } catch { return false; } });
+  // 곡 상세 화면에서는 큰 크레딧 바를 접어 두고, 상세 머리의 «프리미엄 · ♥2/6» 칩으로 편다.
+  const [detailCreditOpen, setDetailCreditOpen] = useState(false);
+  const detailOpen = tab === "search" && Boolean(selectedTitle);
+  useEffect(() => { setDetailCreditOpen(false); }, [selectedTitle]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // 새 배포·새 위치 자료 알림 — 화면이 열려 있는 동안 1분마다, 그리고 화면으로 돌아올 때 확인한다(10-16 사용자 «내용물 바꼈는데 새로고침 하라 안뜨는거 불편»).
   useEffect(() => {
@@ -392,7 +415,7 @@ export default function App() {
   // 고정 검색 묶음 높이 — ResizeObserver 가 늦거나 안 도는 경우(숨은 탭)에도 그리기 직후 바로 맞춘다.
   useLayoutEffect(() => {
     const hero = document.querySelector<HTMLElement>(".hero");
-    if (hero) document.documentElement.style.setProperty("--hero-h", `${hero.offsetHeight}px`);
+    document.documentElement.style.setProperty("--hero-h", hero ? `${hero.offsetHeight}px` : "0px");
   });
   // 10-16 «노말부터 곡 검색까지 고정 · 존은 돌아가기 버튼이랑 S1 까지» — 존 머리는 고정된 검색 묶음 바로 밑에 붙는다(그 높이를 잰다).
   useEffect(() => {
@@ -401,7 +424,7 @@ export default function App() {
     const observer = new ResizeObserver(() => document.documentElement.style.setProperty("--hero-h", `${Math.ceil(hero.getBoundingClientRect().height)}px`));
     observer.observe(hero);
     return () => observer.disconnect();
-  }, [contract]);
+  }, [contract, detailOpen]);
   useEffect(() => {
     if (pendingSongScroll.current !== null && selectedTitle) {
       window.scrollTo({ top: pendingSongScroll.current, behavior: "instant" });
@@ -611,6 +634,15 @@ export default function App() {
     requestAnimationFrame(() => searchRef.current?.focus());
   }
 
+  // 상세 머리의 🔍 — 검색 화면으로 돌아가 검색칸에 초점을 준다.
+  function searchFromDetail() {
+    setSelectedTitle(null);
+    setReturnZone(false);
+    clearSongFromUrl();
+    setTab("search");
+    requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
+  }
+
   // 10-16 «S13 눌렀을 때 뒤로가기 해도 존으로 둘러보기가 안나오네» — 존을 여는 것도 기록 한 칸으로 쌓아 뒤로가기가 존 목록으로 온다.
   function openZone(next: ZoneSelection | null) {
     if (next) {
@@ -714,14 +746,14 @@ export default function App() {
       {loadState === "unsaved" && <div className="offline-banner">최신 자료를 표시 중입니다. 이 기기에 저장하지 못했습니다.</div>}
 
       <main>
-        <section className="hero">
+        {!detailOpen && <section className="hero">
                     <CreditControl mode={creditMode} hearts={hearts} filter={filter} onModeChange={pickCreditMode} onHeartsChange={pickHearts} />
           <SearchBox ref={searchRef} query={query} setQuery={updateQuery} clear={clearSearch} />
-        </section>
+        </section>}
 
         <section className={tab === "search" && query.trim() && !selectedTitle ? "content searching" : "content"} aria-live="polite">
           {missingSong && !selectedTitle && !goneMatches(contract, query).includes(missingSong) && <p className="gone-note" role="status">{(contract.navIndex.gone ?? []).includes(missingSong) ? `«${missingSong}» — PHOENIX 2 기체에서 빠진 곡입니다.` : `«${missingSong}» — 곡을 하나로 확인할 수 없습니다. 검색 결과에서 골라 주세요.`}</p>}
-          {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} mode={creditMode} hearts={hearts} reason={unavailable(contract, selectedTitle, creditMode, hearts)} onFullHearts={() => pickHearts(MODE_MAX[creditMode])} onPremium={() => pickCreditMode("premium")} onOpenZone={openZoneFromSong} fromZone={songZone} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} />}
+          {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} mode={creditMode} hearts={hearts} reason={unavailable(contract, selectedTitle, creditMode, hearts)} creditOpen={detailCreditOpen} onToggleCredit={() => setDetailCreditOpen((open) => !open)} onModeChange={pickCreditMode} onHeartsChange={pickHearts} onFullHearts={() => pickHearts(MODE_MAX[creditMode])} onPremium={() => pickCreditMode("premium")} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} onSearch={searchFromDetail} onOpenZone={openZoneFromSong} fromZone={songZone} />}
           {tab === "search" && !selectedTitle && query.trim() && <SearchResults query={query} results={results} contract={contract} filter={filter} mode={creditMode} hearts={hearts} onChoose={chooseTitle} />}
           {/* 10-16 «존목록 검색 둘 말고 하나로 합쳐 · 빠른 시작 다 빼고 · 최근 찾기를 맨 밑에» — 첫 화면 = 검색칸 밑에 존 목록, 맨 밑에 최근 찾기 */}
           {!selectedTitle && !query.trim() && (tab === "search" || (tab === "zones" && !zone)) && <>
@@ -815,21 +847,25 @@ function SearchResults({ query, results, contract, filter, mode, hearts, onChoos
   </>;
 }
 
-function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHearts, onPremium, onBack, onOpenZone, fromZone }: { contract: PublicContract; title: string; filter: FilterKey; mode: CreditMode; hearts: number; reason: Unavailable | null; onFullHearts(): void; onPremium(): void; onBack(): void; onOpenZone(zone: ZoneSelection, mark: ZoneMark): void; fromZone: ZoneSelection | null }) {
+function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen, onToggleCredit, onModeChange, onHeartsChange, onFullHearts, onPremium, onBack, onSearch, onOpenZone, fromZone }: { contract: PublicContract; title: string; filter: FilterKey; mode: CreditMode; hearts: number; reason: Unavailable | null; creditOpen: boolean; onToggleCredit(): void; onModeChange(value: CreditMode): void; onHeartsChange(value: number): void; onFullHearts(): void; onPremium(): void; onBack(): void; onSearch(): void; onOpenZone(zone: ZoneSelection, mark: ZoneMark): void; fromZone: ZoneSelection | null }) {
   const locations = locationsFor(contract, title, filter);
   const basis = fromZone ? locations.find((item) => item.kind === fromZone.kind && item.listKey === fromZone.key) : undefined;
   const neighbors = basis ? neighborTriplet(contract, basis, title, filter) : [];
+  // 11-14 주인 «세로로 스크롤 길게 빼는 구조가 적절한건가? 한눈에 안 들어오는데» — 싱글·더블·코옵 존 목록은 2열 컴팩트 그리드("level").
   const routeGroups = [
-    { label: "싱글", items: locations.filter((item) => item.kind === "level" && item.sublabel === "싱글") },
-    { label: "더블", items: locations.filter((item) => item.kind === "level" && item.sublabel === "더블") },
-    { label: "시리즈존", items: locations.filter((item) => item.kind === "series") },
-    { label: "카테고리", items: locations.filter((item) => (item.kind === "category" || item.kind === "channel") && item.sublabel !== "게임 모드") },
-    { label: "모드", items: locations.filter((item) => item.sublabel === "게임 모드") },
+    { label: "싱글", grid: true, items: locations.filter((item) => item.kind === "level" && item.sublabel === "싱글") },
+    { label: "더블", grid: true, items: locations.filter((item) => item.kind === "level" && item.sublabel === "더블") },
+    { label: "코옵", grid: true, items: locations.filter((item) => item.sublabel === "코옵") },
+    { label: "시리즈존", grid: false, items: locations.filter((item) => item.kind === "series") },
+    { label: "카테고리", grid: false, items: locations.filter((item) => (item.kind === "category" || item.kind === "channel") && item.sublabel !== "게임 모드" && item.sublabel !== "코옵") },
+    { label: "모드", grid: false, items: locations.filter((item) => item.sublabel === "게임 모드") },
   ].filter((group) => group.items.length > 0);
 
   const charts = contract.navIndex.chartsOf[title] ?? contract.finder.chartsOf?.[title] ?? [];
   const folds = contract.navIndex.levelFold ?? {};
   const chartMeta = contract.finder.chartMeta?.[title];
+  const coop = coopFor(contract, title);
+  const cCharts = charts.filter((chart) => chart.startsWith("C"));
   const requested = new URLSearchParams(location.search).getAll("chart").map((s) => s.trim().toUpperCase());
   const target = requested.length === 1 && charts.includes(requested[0])
     ? locations.find((item) => item.kind === "level" && item.listKey === (folds[requested[0]] ?? requested[0]))
@@ -851,7 +887,18 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHeart
     {/* 10-16 «결과로 공유도 스크롤 내리면 위에 고정 · piu-644 이건 왜 띄우는거야» — 버튼·곡 이름 한 줄을 검색 묶음 밑에 고정, 곡 번호는 뺀다 */}
     {/* 10-16 «14 15 16 찾는 곡 줄 빼 · 위아래 여백 최대한 줄이고 · 결과로 밑에 위치 · 그 밑에 싱글 더블» */}
     <div className="detail-head">
-      <div className="detail-bar"><button className="back-button" onClick={onBack}><Icon name="back" /> 결과로</button><button className="share-button" onClick={() => void share()}><Icon name="share" /> 공유</button></div>
+      {/* 11-14 주인 «곡 상세 화면 상단 압축» — 상세에서는 큰 크레딧·검색창을 접고, 이 한 줄에서 바로 바꾼다 */}
+      <div className="detail-bar">
+        <button className="back-button" onClick={onBack}><Icon name="back" /> 결과로</button>
+        <div className="detail-tools">
+          <button className={`detail-credit-chip${creditOpen ? " open" : ""}`} onClick={onToggleCredit} aria-expanded={creditOpen} aria-label={`크레딧 설정 ${creditOpen ? "접기" : "열기"} — 지금 ${mode === "premium" ? "프리미엄" : "노말"}, 하트 ${hearts}/${MODE_MAX[mode]}`}>
+            <span>{mode === "premium" ? "프리미엄" : "노말"}</span><em>♥ {hearts}/{MODE_MAX[mode]}</em>
+          </button>
+          <button className="icon-button detail-search" onClick={onSearch} aria-label="검색으로"><Icon name="search" /></button>
+          <button className="share-button" onClick={() => void share()}><Icon name="share" /> 공유</button>
+        </div>
+      </div>
+      {creditOpen && <div className="detail-credit"><CreditControl mode={mode} hearts={hearts} filter={filter} onModeChange={onModeChange} onHeartsChange={onHeartsChange} /></div>}
       <h2>{title}{isSeriesEst && <span className="est-badge title-est">추정 위치</span>}</h2>
     </div>
     {target ? <button className="requested-zone" style={{ border: "1px solid var(--mint)", color: "var(--mint)", background: "var(--mint-soft)", borderRadius: 12, padding: "14px 16px", width: "100%", marginBlock: 8 }}
@@ -865,7 +912,10 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHeart
         const display = levelLabel(folds[chart] ?? chart, folds);
         const meta = chartMeta?.[chart];
         if (modeChar === "C") {
-          return <span key={chart} className="chart-pill coop" data-mode="C"><b>{display}</b></span>;
+          // C2~C5 = 코옵 인원 수. 위치가 있으면 CO-OP 채널 몇 번째인지, 없으면 «위치 미집계»라고만 적는다(숫자를 지어내지 않는다).
+          const people = chart.slice(1);
+          const where = coop ? `코옵 ${people}인 채보 · CO-OP 채널 ${coop.position}/${coop.total}` : `코옵 ${people}인 채보 · CO-OP 채널 위치 미집계`;
+          return <span key={chart} className="chart-pill" data-mode="C" title={where}><b>{display}</b><small className="coop-people">코옵 {people}인</small></span>;
         }
         const metaTags = meta?.tags ?? [];
         const twistTag = meta?.twistTags?.[0];
@@ -880,17 +930,18 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHeart
         </span>;
       })}
     </div>}
+    {cCharts.length > 0 && !coop && <p className="coop-note">코옵 {cCharts[0].slice(1)}인 채보 · CO-OP 채널 위치 미집계</p>}
     {locations.length ? <>
       {/* 10-16 «14 15 16 을 빼라는거지 · 앞곡 뒷곡 나오는거 목록 빼라는건 아닌데 · 싱글 바로 위에» — 번호·«찾는 곡» 줄 없이 곡 이름만 */}
       {/* 10-16 «어떤거 기준으로 아포칼립스 앞이 추격인진 모르네 · 곡 이름 바로 밑 가운데에» — 앞뒤 곡의 기준 존·번호 */}
       {basis && neighbors.length > 0 && <p className="neighbor-basis">{basis.label} {basis.position}번 기준</p>}
       {neighbors.length > 0 && <div className="neighbor-strip compact">{neighbors.map((item) => <div key={`${item.position}:${item.title}`} className={item.current ? "current" : ""}><strong>{item.title}</strong></div>)}</div>}
-      <div className="route-groups">{routeGroups.map((group) => <div className="route-row" key={group.label}>
+      <div className="route-groups">{routeGroups.map((group) => <div className={`route-row${group.grid ? " level" : ""}`} key={group.label}>
         <h3>{group.label}</h3>
-        <div className="route-options">{group.items.map((location) => {
+        <div className={group.grid ? "route-options level-grid" : "route-options"}>{group.items.map((location) => {
           const mv = ringMove(1, location.position, location.total);
           const est = isEstimatedPosition(contract, location.kind, title, location.listKey);
-          return <button key={location.id} onClick={() => onOpenZone({ kind: location.kind, key: location.listKey, label: location.label }, { title, position: location.position })}>
+          return <button key={location.id} data-tone={location.sublabel === "코옵" ? "coop" : undefined} onClick={() => onOpenZone({ kind: location.kind, key: location.listKey, label: location.label }, { title, position: location.position })}>
             <strong>{location.kind === "level" ? location.label : location.label.replace(" 채널", "")}</strong>
             <span><b>{location.position}</b>/{location.total}</span>
             {mv.n > 0 && <small className="move-badge">{mv.dir} {mv.n}칸</small>}
@@ -968,7 +1019,11 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
   const single = contract.finder.subs["DIFFICULTY ZONE SINGLE"] ?? [];
   const double = contract.finder.subs["DIFFICULTY ZONE DOUBLE"] ?? [];
   const numericSort = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1));
-  const categoryItems = contract.finder.tiles.flatMap((tile) => {
+  const categoryItems: Array<{ key: string; label?: string; count: number; countLabel?: string }> = contract.finder.tiles.flatMap((tile) => {
+    if (tile.name === "CO-OP") {
+      const coopRows = contract.finder.coopSongs ?? [];
+      return coopRows.length ? [{ key: "CO-OP", label: "코옵", count: coopRows.length, countLabel: `${coopRows.length}곡` }] : [];
+    }
     const categoryRows = contract.finder.catSongs[tile.name];
     const mirroredCategory = contract.finder.categoryMirrors?.[tile.name];
     if ((categoryRows || mirroredCategory) && baseFilter(filter) !== "onlyshort") {
@@ -990,7 +1045,7 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
     single: { title: "싱글 난이도존", color: "mint", items: single.sort(numericSort).map((key) => ({ key, count: zoneRows(contract, { kind: "level", key, label: key }, filter).length, label: levelLabel(key, contract.navIndex.levelFold ?? {}) })), choose: (key) => setZone({ kind: "level", key, label: levelLabel(key, contract.navIndex.levelFold ?? {}) }) },
     double: { title: "더블 난이도존", color: "coral", items: double.sort(numericSort).map((key) => ({ key, count: zoneRows(contract, { kind: "level", key, label: key }, filter).length, label: levelLabel(key, contract.navIndex.levelFold ?? {}) })), choose: (key) => setZone({ kind: "level", key, label: levelLabel(key, contract.navIndex.levelFold ?? {}) }) },
     series: { title: "시리즈존", color: "gold", items: contract.finder.seriesOrder.map((key) => ({ key, count: zoneRows(contract, { kind: "series", key, label: key }, filter).length })), choose: (key) => setZone({ kind: "series", key, label: key }) },
-    category: { title: "카테고리", color: "blue", items: categoryItems, choose: (key) => setZone((contract.finder.catSongs[key] || contract.finder.categoryMirrors?.[key]) ? { kind: "category", key, label: key } : { kind: "channel", key, label: isMode(key) ? key : `${key} 채널` }) },
+    category: { title: "카테고리", color: "blue", items: categoryItems, choose: (key) => setZone((contract.finder.catSongs[key] || contract.finder.categoryMirrors?.[key]) ? { kind: "category", key, label: key } : { kind: "channel", key, label: key === "CO-OP" ? "코옵 채널" : isMode(key) ? key : `${key} 채널` }) },
   };
   const shown: ZoneGroupKey[] = [side, "series", "category"];   // 10-16 사용자 «위의 버튼 3개 없애고 그냥 하나로» — 탭 없이 한 화면에 차례로
   // 10-16 «싱글/더블로 여기도 토글형으로» — 버튼 하나, 누르면 다른 쪽
