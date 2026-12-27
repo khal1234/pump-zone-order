@@ -22,6 +22,8 @@ const FILTERS: Array<{ key: FilterKey; label: string; short: string }> = [
 ];
 type CreditMode = "normal" | "premium";
 type ZoneMark = { title: string; position: number };
+type PlaySnapshot = { title: string; mode: CreditMode; hearts: number; songZone: ZoneSelection | null; returnZone: boolean; state: unknown; url: string };
+type PlayToast = { text: string; undo: boolean };
 type ZoneGroupKey = "single" | "double" | "series" | "category";
 const MODE_MAX: Record<CreditMode, number> = { normal: 4, premium: 6 };
 const CREDIT_KEY = "pump-zone-credit";
@@ -52,6 +54,18 @@ function heartsToFilter(mode: CreditMode, hearts: number): FilterKey {
   if (hearts === 3) return `${premium}nofull` as FilterKey;
   if (hearts === 2) return `${premium}nofullremix` as FilterKey;
   return `${premium}onlyshort` as FilterKey;
+}
+
+// [플레이 완료] 하트 소모 — 기존 heartsToFilter(하트 4 전체 · 3 풀송 제외 · 2 풀송·리믹스 제외 · 1 숏컷만)를 거꾸로 읽은 값이다.
+//   숏컷 1 · 아케이드(기본) 2 · 리믹스 3 · 풀송 4. 곡 종류는 계약의 채널(navIndex.channel.kind)이 정본이고,
+//   없으면 finder.channelSongs 목록으로 확인한다. 어느 쪽에도 없으면 일반(아케이드) 곡이다.
+const PLAY_COST: Record<string, number> = { "숏컷": 1, "리믹스": 3, "풀송": 4 };
+const ARCADE_COST = 2;
+const PLAY_UNDO_MS = 4000;
+function songCost(contract: PublicContract, title: string): number {
+  const kind = contract.navIndex.channel[title]?.kind
+    ?? Object.keys(PLAY_COST).find((key) => (contract.finder.channelSongs[key] ?? []).includes(title));
+  return (kind && PLAY_COST[kind]) || ARCADE_COST;
 }
 
 // 11-14 점검 — 지금 조건에서 못 고르는 곡이 왜 못 고르는지·무엇을 하면 나오는지. null 이면 지금 고를 수 있다.
@@ -371,6 +385,14 @@ export default function App() {
   const [light, setLight] = useState(() => { try { return localStorage.getItem("pump-zone-theme") === "light"; } catch { return false; } });
   // 곡 상세 화면에서는 큰 크레딧 바를 접어 두고, 상세 머리의 «프리미엄 · ♥2/6» 칩으로 편다.
   const [detailCreditOpen, setDetailCreditOpen] = useState(false);
+  // [플레이 완료] 토스트 — 4초 동안 «되돌리기 ↶» 로 직전 하트 상태와 곡을 되살린다.
+  const [playToast, setPlayToast] = useState<PlayToast | null>(null);
+  const playUndo = useRef<PlaySnapshot | null>(null);
+  useEffect(() => {
+    if (!playToast) return;
+    const timer = window.setTimeout(() => { playUndo.current = null; setPlayToast(null); }, PLAY_UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [playToast]);
   const detailOpen = tab === "search" && Boolean(selectedTitle);
   useEffect(() => { setDetailCreditOpen(false); }, [selectedTitle]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -641,6 +663,49 @@ export default function App() {
     requestAnimationFrame(() => searchRef.current?.focus());
   }
 
+  // [플레이 완료] 1탭 — 곡 종류별 하트만큼 차감하고 바로 «< 결과로» 화면으로 돌아간다.
+  //   남은 하트가 0이 되면 같은 모드의 새 크레딧(노말 4/4 · 프리미엄 6/6)으로 자동 리셋한다.
+  //   서버·로그인 없이 이 기기의 localStorage(pump-zone-credit · pump-zone-hearts)에만 남는다.
+  function completePlay(title: string) {
+    if (!contract) return;
+    const cost = songCost(contract, title);
+    if (hearts < cost) return;
+    const snapshot: PlaySnapshot = { title, mode: creditMode, hearts, songZone, returnZone, state: history.state, url: location.href };
+    const max = MODE_MAX[creditMode];
+    const remaining = hearts - cost;
+    const reset = remaining <= 0;
+    const next = reset ? max : remaining;
+    creditOverride.current = false;
+    playUndo.current = snapshot;
+    setHearts(next);
+    setPlayToast({
+      text: reset ? `크레딧 완료! 하트 ${next}/${max}${max === 6 ? "으로" : "로"} 새로 시작했어요` : `«${title}» 플레이 완료 · 하트 ${next}/${max}`,
+      undo: true,
+    });
+    if (returnZone) { history.back(); return; }
+    setSelectedTitle(null);
+    clearSongFromUrl();
+  }
+
+  function undoPlayDone() {
+    const snapshot = playUndo.current;
+    if (!snapshot) return;
+    playUndo.current = null;
+    creditOverride.current = false;
+    setCreditMode(snapshot.mode);
+    setHearts(snapshot.hearts);
+    setMissingSong(null);
+    setQuery("");
+    setTab("search");
+    setZone(null);
+    setSongZone(snapshot.songZone);
+    setReturnZone(snapshot.returnZone);
+    setSelectedTitle(snapshot.title);
+    history.pushState(snapshot.state, "", snapshot.url);
+    scrollTopNext.current = true;
+    setPlayToast(null);
+  }
+
   // 상세 머리의 🔍 — 검색 화면으로 돌아가 검색칸에 초점을 준다.
   function searchFromDetail() {
     setSelectedTitle(null);
@@ -760,7 +825,7 @@ export default function App() {
 
         <section className={tab === "search" && query.trim() && !selectedTitle ? "content searching" : "content"} aria-live="polite">
           {missingSong && !selectedTitle && !goneMatches(contract, query).includes(missingSong) && <p className="gone-note" role="status">{(contract.navIndex.gone ?? []).includes(missingSong) ? `«${missingSong}» — PHOENIX 2 기체에서 빠진 곡입니다.` : `«${missingSong}» — 곡을 하나로 확인할 수 없습니다. 검색 결과에서 골라 주세요.`}</p>}
-          {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} mode={creditMode} hearts={hearts} reason={unavailable(contract, selectedTitle, creditMode, hearts)} creditOpen={detailCreditOpen} onToggleCredit={() => setDetailCreditOpen((open) => !open)} onModeChange={pickCreditMode} onHeartsChange={pickHearts} onFullHearts={() => pickHearts(MODE_MAX[creditMode])} onPremium={() => pickCreditMode("premium")} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} onSearch={searchFromDetail} onOpenZone={openZoneFromSong} fromZone={songZone} />}
+          {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} mode={creditMode} hearts={hearts} reason={unavailable(contract, selectedTitle, creditMode, hearts)} creditOpen={detailCreditOpen} onToggleCredit={() => setDetailCreditOpen((open) => !open)} onModeChange={pickCreditMode} onHeartsChange={pickHearts} onFullHearts={() => pickHearts(MODE_MAX[creditMode])} onPremium={() => pickCreditMode("premium")} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} onSearch={searchFromDetail} onOpenZone={openZoneFromSong} onPlayDone={completePlay} fromZone={songZone} />}
           {tab === "search" && !selectedTitle && query.trim() && <SearchResults query={query} results={results} contract={contract} filter={filter} mode={creditMode} hearts={hearts} onChoose={chooseTitle} />}
           {/* 10-16 «존목록 검색 둘 말고 하나로 합쳐 · 빠른 시작 다 빼고 · 최근 찾기를 맨 밑에» — 첫 화면 = 검색칸 밑에 존 목록, 맨 밑에 최근 찾기 */}
           {!selectedTitle && !query.trim() && (tab === "search" || (tab === "zones" && !zone)) && <>
@@ -776,6 +841,10 @@ export default function App() {
 
       {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
       {adminOpen && <FeedbackAdmin onClose={closeAdmin} />}
+      {playToast && <div className="play-toast" role="status" aria-live="polite">
+        <span>{playToast.text}</span>
+        {playToast.undo && <button onClick={undoPlayDone}>되돌리기 ↶</button>}
+      </div>}
     </div>
   );
 }
@@ -854,7 +923,7 @@ function SearchResults({ query, results, contract, filter, mode, hearts, onChoos
   </>;
 }
 
-function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen, onToggleCredit, onModeChange, onHeartsChange, onFullHearts, onPremium, onBack, onSearch, onOpenZone, fromZone }: { contract: PublicContract; title: string; filter: FilterKey; mode: CreditMode; hearts: number; reason: Unavailable | null; creditOpen: boolean; onToggleCredit(): void; onModeChange(value: CreditMode): void; onHeartsChange(value: number): void; onFullHearts(): void; onPremium(): void; onBack(): void; onSearch(): void; onOpenZone(zone: ZoneSelection, mark: ZoneMark): void; fromZone: ZoneSelection | null }) {
+function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen, onToggleCredit, onModeChange, onHeartsChange, onFullHearts, onPremium, onBack, onSearch, onOpenZone, onPlayDone, fromZone }: { contract: PublicContract; title: string; filter: FilterKey; mode: CreditMode; hearts: number; reason: Unavailable | null; creditOpen: boolean; onToggleCredit(): void; onModeChange(value: CreditMode): void; onHeartsChange(value: number): void; onFullHearts(): void; onPremium(): void; onBack(): void; onSearch(): void; onOpenZone(zone: ZoneSelection, mark: ZoneMark): void; onPlayDone(title: string): void; fromZone: ZoneSelection | null }) {
   const locations = locationsFor(contract, title, filter);
   const basis = fromZone ? locations.find((item) => item.kind === fromZone.kind && item.listKey === fromZone.key) : undefined;
   const neighbors = basis ? neighborTriplet(contract, basis, title, filter) : [];
@@ -878,6 +947,16 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
     ? locations.find((item) => item.kind === "level" && item.listKey === (folds[requested[0]] ?? requested[0]))
     : undefined;
   const isSeriesEst = Boolean(contract.finder.estimated?.series.includes(title) || Object.values(contract.finder.estimated?.categories ?? {}).some((list) => list.includes(title)));
+  // [플레이 완료] — 곡 종류별 하트 소모(숏컷 1 · 일반 2 · 리믹스 3 · 풀송 4)와 차감 뒤 남을 하트를 먼저 보여 준다.
+  const playCost = songCost(contract, title);
+  const playMax = MODE_MAX[mode];
+  const afterHearts = hearts - playCost;
+  const canPlay = locations.length > 0 && hearts >= playCost;
+  const playHint = hearts < playCost
+    ? `하트가 부족해요 · ♥${playCost} 필요`
+    : locations.length === 0 ? "지금 조건에서는 고를 수 없어요"
+    : afterHearts <= 0 ? `♥${playCost} 차감 · 새 크레딧 ${playMax}/${playMax}`
+    : `♥${playCost} 차감 · 남은 ♥${afterHearts}/${playMax}`;
 
   async function share() {
     const shared = new URLSearchParams({ song: title });
@@ -969,6 +1048,14 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, creditOpen,
       copy="이 조건에서 고를 수 있는 자리가 없습니다."
     />}
     {/* 10-16 «위치 근거는 유저들한테 중요하지 않아 빼» */}
+    <div className="play-done-bar">
+      <button className="play-done-button" onClick={() => onPlayDone(title)} disabled={!canPlay}
+        aria-label={canPlay ? `플레이 완료 — 하트 ${playCost}개 차감, ${afterHearts <= 0 ? `새 크레딧 하트 ${playMax}/${playMax}` : `남은 하트 ${afterHearts}/${playMax}`}` : undefined}>
+        <span className="play-done-mark" aria-hidden="true">✓</span>
+        <strong>플레이 완료</strong>
+        <small>{playHint}</small>
+      </button>
+    </div>
   </article>;
 }
 

@@ -6,7 +6,7 @@
 //  · install   : 새 워커를 곧바로 활성화(skipWaiting)
 //  · activate  : 이전 배포의 캐시(pzf-*) 전부 삭제 + clients.claim()
 // 11-14 주인 «갱신된 거고 예전 버전이면 강제 새로고침 좀 하게 해 달라 했을 텐데» — SW_VERSION 을 범프하고, 빌드 번호(?build=)로도 새 캐시 이름이 된다.
-const SW_VERSION = "2026-12-28-run-coop-2";
+const SW_VERSION = "2026-12-28-play-done";
 const BUILD = new URL(self.location.href).searchParams.get("build") || "v1";
 const CACHE = `pzf-${SW_VERSION}-${BUILD}`;
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];

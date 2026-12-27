@@ -174,6 +174,30 @@ check("co-op chips are amber in both themes and detail level rows are a compact 
   && stylesSource.includes(".route-options.level-grid") && stylesSource.includes("repeat(2, minmax(0, 1fr))")
   && appSource.includes("level-grid") && appSource.includes("detail-credit-chip"));
 
+// [플레이 완료] 하트 소모 — 기존 heartsToFilter(4 전체 · 3 풀송 제외 · 2 풀송·리믹스 제외 · 1 숏컷만)에서 거꾸로 읽은 값.
+//   숏컷 1 · 아케이드 2 · 리믹스 3 · 풀송 4 — 코드의 PLAY_COST 와 계약의 채널 분류가 같은지 확인한다.
+const channelKind = (title) => contract.navIndex.channel[title]?.kind;
+const channelKinds = Object.values(contract.navIndex.channel).map((row) => row.kind);
+check("play-done heart cost reuses the heart-filter tiers (shortcut 1 · arcade 2 · remix 3 · full song 4)",
+  appSource.includes('const PLAY_COST: Record<string, number> = { "숏컷": 1, "리믹스": 3, "풀송": 4 };')
+  && appSource.includes("const ARCADE_COST = 2;")
+  && appSource.includes("function songCost(contract: PublicContract, title: string): number")
+  && channelKind("유포리아닉 - SHORT CUT -") === "숏컷"
+  && channelKind("패러독스") === "리믹스"
+  && channelKind("굿 나이트 - FULL SONG -") === "풀송"
+  && channelKind("노스텔지어") === undefined
+  && channelKinds.length === 117 && channelKinds.every((kind) => ["숏컷", "리믹스", "풀송"].includes(kind)));
+// 1탭 차감 → 0이면 자동 리셋(노말 4/4 · 프리미엄 6/6) → «< 결과로» 복귀 → 4초 «되돌리기 ↶» (기기 저장만, 서버 호출 없음).
+check("play-done deducts, resets the credit at zero, returns to results, and keeps a 4s undo toast locally",
+  appSource.includes("function completePlay(title: string)") && appSource.includes("function undoPlayDone()")
+  && appSource.includes("const PLAY_UNDO_MS = 4000;") && appSource.includes("const reset = remaining <= 0;") && appSource.includes("const next = reset ? max : remaining;")
+  && appSource.includes("크레딧 완료! 하트 ${next}/${max}${max === 6 ? \"으로\" : \"로\"} 새로 시작했어요")
+  && appSource.includes("되돌리기 ↶") && appSource.includes("if (returnZone) { history.back(); return; }")
+  && appSource.includes("creditOverride.current = false;") && appSource.includes("history.pushState(snapshot.state, \"\", snapshot.url)")
+  && appSource.includes('className="play-done-button"') && appSource.includes('onPlayDone={completePlay}')
+  && stylesSource.includes(".play-toast") && stylesSource.includes(".play-done-button"));
+check("service worker version bumped for play-done", swSource.includes('const SW_VERSION = "2026-12-28-play-done";'));
+
 await import("../public/data/nav_search.js");
 const search = globalThis.NAV_SEARCH;
 check("search module schema", search?.schemaVersion === 1);
