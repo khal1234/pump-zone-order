@@ -78,6 +78,14 @@ check("public chartMeta has const5key, twistTags, and twistSec",
   && metaEntries.some((m) => typeof m.const5key === "number")
   && metaEntries.some((m) => Array.isArray(m.twistTags) && m.twistTags.length > 0)
   && metaEntries.some((m) => typeof m.twistSec === "number" && m.twistSec >= 0));
+// twistSec 는 틀기 구간을 합친 시간이 아니라 «빠른 틀기가 처음 나오는 시각(초)» — 노스텔지어 S5 109.6초 = 1:50.
+// 라벨 없이 숫자만 두면 곡 길이/틀기 총 시간으로 오해되므로 «첫 틀기» 라벨과 툴팁(title·aria-label)을 붙인다.
+const nostalgiaS5 = contract.finder.chartMeta?.["노스텔지어"]?.S5;
+check("chart pills label twistSec as first-twist time, not song length",
+  nostalgiaS5?.twistSec === 109.6 && nostalgiaS5?.twistTags === undefined
+  && appSource.includes("const TWIST_SEC_HINT") && appSource.includes("곡 길이나 틀기 구간을 합친 시간이 아닙니다")
+  && appSource.includes("className=\"tw-sec\" title={TWIST_SEC_HINT}")
+  && appSource.includes("첫 틀기 {formatTwistSec(twistSec)}") && appSource.includes("aria-label={`첫 틀기 ${formatTwistSec(twistSec)} — ${TWIST_SEC_ARIA}`}"));
 check("UI renders move badges and estimated badges without 3D viewer deeplinks",
   appSource.includes("function ringMove") && appSource.includes("추정 위치")
   && !appSource.includes("viewerDeepLink") && !appSource.includes("stage.html") && !appSource.includes('className="p3d"'));

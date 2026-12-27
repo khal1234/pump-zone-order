@@ -159,6 +159,12 @@ function formatTwistSec(sec?: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+// chartMeta.twistSec 는 틀기 구간을 합친 시간이 아니라, 채보에서 빠른 틀기(발 교차)가 **처음 나오는 시각(초)**다.
+// (원천 Pump-It-Up `export_public_nav.py` `_fast_first_twist_sec` — 노스텔지어 S5 109.6초 = 1:50.)
+// 라벨 없이 1:50 만 두면 곡 길이나 틀기 총 시간으로 오해되므로 «첫 틀기»를 붙이고 툴팁으로 뜻을 밝힌다.
+const TWIST_SEC_HINT = "채보에서 빠른 틀기(발 교차)가 처음 나오는 시각이에요. 곡 길이나 틀기 구간을 합친 시간이 아닙니다.";
+const TWIST_SEC_ARIA = "빠른 발 교차가 처음 나오는 시각 · 곡 길이 아님";
+
 function locationsFor(contract: PublicContract, title: string, filter: FilterKey): LocationItem[] {
   const index = indexFor(contract);
   const cacheKey = `${filter}|${title}`;
@@ -868,11 +874,15 @@ function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHeart
         if (modeChar === "C") {
           return <span key={chart} className="chart-pill coop" data-mode="C"><b>{display}</b></span>;
         }
+        const twistTag = meta?.twistTags?.[0];
+        const twistSec = meta?.twistSec;
+        // 일반 «틀기» 태그는 «첫 틀기 시각» 라벨과 같은 말이 되므로 한 번만 보여 준다.
+        const showTwistTag = Boolean(twistTag) && !(twistSec !== undefined && twistTag === "틀기");
         return <span key={chart} className="chart-pill" data-mode={modeChar}>
           <b>{display}</b>
-          {meta?.const5key !== undefined && <small className="c5k">{meta.const5key}</small>}
-          {meta?.twistTags?.length ? <small className="tw-tag">{meta.twistTags[0]}</small> : null}
-          {meta?.twistSec !== undefined && <small className="tw-sec">{formatTwistSec(meta.twistSec)}</small>}
+          {meta?.const5key !== undefined && <small className="c5k" title="5key 상수">{meta.const5key}</small>}
+          {showTwistTag ? <small className="tw-tag" title="틀기 종류">{twistTag}</small> : null}
+          {twistSec !== undefined && <small className="tw-sec" title={TWIST_SEC_HINT} aria-label={`첫 틀기 ${formatTwistSec(twistSec)} — ${TWIST_SEC_ARIA}`}>첫 틀기 {formatTwistSec(twistSec)}</small>}
         </span>;
       })}
     </div>}
