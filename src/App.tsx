@@ -57,13 +57,45 @@ function heartsToFilter(mode: CreditMode, hearts: number): FilterKey {
 // 11-14 점검 — 지금 조건에서 못 고르는 곡이 왜 못 고르는지·무엇을 하면 나오는지. null 이면 지금 고를 수 있다.
 //   하트를 늘려 나오면 그 하트 수, 노말에서 하트를 다 채워도 안 나오면 프리미엄 전용.
 type Unavailable = { hearts: number } | { premium: true } | { never: true };
-function unavailable(contract: PublicContract, title: string, mode: CreditMode, hearts: number): Unavailable | null {
-  if (locationsFor(contract, title, heartsToFilter(mode, hearts)).length) return null;
-  for (let h = hearts + 1; h <= MODE_MAX[mode]; h += 1) {
-    if (locationsFor(contract, title, heartsToFilter(mode, h)).length) return { hearts: h };
+
+// 위치 조회 캐시 — 같은 계약에서 (필터, 곡)마다 locationsFor·카테고리 목록을 한 번만 계산한다.
+// (카드마다 nav.cats 570곡을 다시 훑어 첫 타건이 느리던 것 — 11-14 점검 성능 메모.)
+type ContractIndex = {
+  categoryRows: Map<string, Array<{ title: string; position: number; total: number }>>;
+  locations: Map<string, LocationItem[]>;
+  unavailable: Map<string, Unavailable | null>;
+};
+const contractIndex = new WeakMap<PublicContract, ContractIndex>();
+function indexFor(contract: PublicContract): ContractIndex {
+  let index = contractIndex.get(contract);
+  if (!index) {
+    index = { categoryRows: new Map(), locations: new Map(), unavailable: new Map() };
+    contractIndex.set(contract, index);
   }
-  if (mode === "normal" && locationsFor(contract, title, heartsToFilter("premium", MODE_MAX.premium)).length) return { premium: true };
-  return { never: true };
+  return index;
+}
+
+// 지금 필터의 카테고리 목록을 미리 만들어 둔다 — 첫 검색 때 카드마다 처음부터 훑지 않도록.
+function warmCategoryIndex(contract: PublicContract, filter: FilterKey): void {
+  const tiles = new Set<string>();
+  for (const rows of Object.values(contract.navIndex.cats)) for (const row of rows) tiles.add(row.tile);
+  for (const tile of tiles) categoryEntries(contract, tile, filter);
+}
+
+function unavailable(contract: PublicContract, title: string, mode: CreditMode, hearts: number): Unavailable | null {
+  const cache = indexFor(contract).unavailable;
+  const cacheKey = `${mode}|${hearts}|${title}`;
+  if (cache.has(cacheKey)) return cache.get(cacheKey) ?? null;
+  let result: Unavailable | null = null;
+  if (!locationsFor(contract, title, heartsToFilter(mode, hearts)).length) {
+    result = { never: true };
+    for (let h = hearts + 1; h <= MODE_MAX[mode]; h += 1) {
+      if (locationsFor(contract, title, heartsToFilter(mode, h)).length) { result = { hearts: h }; break; }
+    }
+    if ("never" in result && mode === "normal" && locationsFor(contract, title, heartsToFilter("premium", MODE_MAX.premium)).length) result = { premium: true };
+  }
+  cache.set(cacheKey, result);
+  return result;
 }
 
 function unavailableShort(reason: Unavailable): string {
@@ -99,11 +131,21 @@ function ringMove(from: number, to: number, total: number): { n: number; dir: "�
   return fwd <= back ? { n: fwd, dir: "→" } : { n: back, dir: "←" };
 }
 
+// 위치 근거 등급이 「구간확정」류(확인한 두 지점 사이를 순서 규칙으로 메운 값)이면 확정이 아니라 추정으로 보여 준다 — README: "구간확정류는 확정이 아니라 추정이다".
+function isInferredGrade(src?: string): boolean {
+  return Boolean(src && /^(추정|구간확정)/.test(src.trim()));
+}
+
 function isEstimatedPosition(contract: PublicContract, kind: LocationItem["kind"] | "channel", title: string, listKey: string): boolean {
   const est = contract.finder.estimated;
+  if (kind === "category") {
+    if (est?.categories?.[listKey]?.includes(title)) return true;
+    if (contract.finder.categoryMirrors?.[listKey] && est?.series.includes(title)) return true;
+    // 카테고리 칸에 남아 있는 근거 등급(src: 구간확정 등)도 따른다 — 러브 이즈 어 데인저 존 2 ORIGINAL 같은 칸.
+    return (contract.navIndex.cats[title] ?? []).some((row) => row.tile === listKey && isInferredGrade(row.src));
+  }
   if (!est) return false;
   if (kind === "series") return est.series.includes(title);
-  if (kind === "category") return Boolean(est.categories?.[listKey]?.includes(title) || (contract.finder.categoryMirrors?.[listKey] && est.series.includes(title)));
   if (kind === "level") {
     const folded = contract.navIndex.levelFold?.[listKey] ?? listKey;
     return Boolean(est.levels[title]?.includes(folded) || est.levels[title]?.includes(listKey));
@@ -118,8 +160,13 @@ function formatTwistSec(sec?: number): string {
 }
 
 function locationsFor(contract: PublicContract, title: string, filter: FilterKey): LocationItem[] {
+  const index = indexFor(contract);
+  const cacheKey = `${filter}|${title}`;
+  const cached = index.locations.get(cacheKey);
+  if (cached) return cached;
   const nav = contract.navIndex;
   const items: LocationItem[] = [];
+  index.locations.set(cacheKey, items);
   // 시리즈 위치가 전체에는 있지만 선택 필터에는 없으면 프리미엄 전용곡이다.
   // 이때 필터 구분이 없는 옛 카테고리 판독으로 우회 노출하면 안 된다.
   const titleSeries = nav.series[title];
@@ -168,13 +215,19 @@ function locationsFor(contract: PublicContract, title: string, filter: FilterKey
 }
 
 function categoryEntries(contract: PublicContract, key: string, filter: FilterKey): Array<{ title: string; position: number; total: number }> {
+  const cache = indexFor(contract).categoryRows;
+  const cacheKey = `${filter}|${key}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return cached;
   const mirrorZone = contract.finder.categoryMirrors?.[key];
   if (mirrorZone) {
     const total = pos(contract.finder.seriesTotals[mirrorZone], filter) ?? 0;
-    return (contract.finder.seriesSongs[mirrorZone] ?? [])
+    const mirrored = (contract.finder.seriesSongs[mirrorZone] ?? [])
       .map((entry) => ({ title: entry.t, position: pos(entry.f, filter) ?? 0, total }))
       .filter((entry) => entry.position > 0)
       .sort((a, b) => a.position - b.position);
+    cache.set(cacheKey, mirrored);
+    return mirrored;
   }
   const rows: Array<{ title: string; position: number; total: number }> = [];
   for (const [title, categories] of Object.entries(contract.navIndex.cats)) {
@@ -184,12 +237,16 @@ function categoryEntries(contract: PublicContract, key: string, filter: FilterKe
   }
   rows.sort((a, b) => a.position - b.position);
   // 카테고리 번호는 프리미엄(전체 곡) 기준이다. 다른 하트 조건이면 그 조건에서 못 고르는 곡(시리즈 위치가 없는 곡)을 빼고 번호를 다시 센다.
-  if (filter === "all") return rows;
-  const kept = rows.filter((row) => {
-    const series = contract.navIndex.series[row.title];
-    return !series || pos(series.pos, filter) !== undefined;
-  });
-  return kept.map((row, index) => ({ ...row, position: index + 1, total: kept.length }));
+  let result = rows;
+  if (filter !== "all") {
+    const kept = rows.filter((row) => {
+      const series = contract.navIndex.series[row.title];
+      return !series || pos(series.pos, filter) !== undefined;
+    });
+    result = kept.map((row, index) => ({ ...row, position: index + 1, total: kept.length }));
+  }
+  cache.set(cacheKey, result);
+  return result;
 }
 
 function listFor(contract: PublicContract, location: LocationItem, filter: FilterKey): Array<{ title: string; position: number }> {
@@ -235,6 +292,17 @@ function readSongLink(contract: PublicContract) {
   return { query, title: exact ? query : null };
 }
 
+// 공유 주소의 크레딧 상태(?mode=normal|premium&hearts=1..6) — 링크를 받은 기기에서는 이 세션에만 적용하고
+// 기기에 저장된 값은 덮어쓰지 않는다. 범위 밖 값·모르는 값은 무시한다.
+function readCreditLink(): { mode: CreditMode | null; hearts: number | null } {
+  const params = new URLSearchParams(location.search);
+  const rawMode = (params.get("mode") ?? "").trim().toLowerCase();
+  const mode: CreditMode | null = rawMode === "normal" || rawMode === "premium" ? rawMode : null;
+  const rawHearts = (params.get("hearts") ?? "").trim();
+  const hearts = /^[1-6]$/.test(rawHearts) ? Number(rawHearts) : null;
+  return { mode, hearts };
+}
+
 export default function App() {
   const [contract, setContract] = useState<PublicContract | null>(null);
   const [loadState, setLoadState] = useState<LoadState | null>(null);
@@ -242,22 +310,36 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [selectedTitle, setSelectedTitle] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>("search");
+  // 주소로 들어온 크레딧(공유 링크) — 세션 오버라이드. 사용자가 직접 바꾸기 전에는 localStorage 에 쓰지 않는다.
+  const creditLink = useMemo(readCreditLink, []);
+  const creditOverride = useRef(false);
   // 10-16 «새로고침해도 노말·프리미엄·하트 개수 유지» — 이 기기에만 기억한다.
   const [creditMode, setCreditMode] = useState<CreditMode>(() => {
+    if (creditLink.mode) { creditOverride.current = true; return creditLink.mode; }
     try { return localStorage.getItem(CREDIT_KEY) === "premium" ? "premium" : "normal"; } catch { return "normal"; }
   });
   const [hearts, setHearts] = useState(() => {
+    let fallback: CreditMode = "normal";
+    try { fallback = localStorage.getItem(CREDIT_KEY) === "premium" ? "premium" : "normal"; } catch { fallback = "normal"; }
+    const mode = creditLink.mode ?? fallback;
+    const max = MODE_MAX[mode];
+    if (creditLink.hearts !== null && creditLink.hearts <= max) { creditOverride.current = true; return creditLink.hearts; }
+    if (creditLink.mode && creditLink.mode !== fallback) { creditOverride.current = true; return max; }
     try {
       const saved = Number(localStorage.getItem(HEARTS_KEY));
-      const max = MODE_MAX[localStorage.getItem(CREDIT_KEY) === "premium" ? "premium" : "normal"];
       return saved >= 1 && saved <= max ? saved : max;
     } catch { return MODE_MAX.normal; }
   });
   useEffect(() => {
+    if (creditOverride.current) return;   // 주소로 온 크레딧은 이번 세션에만 — 이 기기 저장값은 그대로 둔다
     try { localStorage.setItem(CREDIT_KEY, creditMode); localStorage.setItem(HEARTS_KEY, String(hearts)); } catch { /* 저장 못 하는 브라우저면 기본값 */ }
   }, [creditMode, hearts]);
+  function pickCreditMode(next: CreditMode) { creditOverride.current = false; setCreditMode(next); setHearts(MODE_MAX[next]); }
+  function pickHearts(next: number) { creditOverride.current = false; setHearts(next); }
   const filter = heartsToFilter(creditMode, hearts);
   const [zone, setZone] = useState<ZoneSelection | null>(null);
+  // 위치 조회 역색인 — 계약·필터가 바뀔 때 지금 필터의 카테고리 목록을 한 번만 만들어 둔다(첫 타건 스캔 제거).
+  useMemo(() => { if (contract) warmCategoryIndex(contract, filter); }, [contract, filter]);
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); } catch { return []; }
   });
@@ -455,6 +537,18 @@ export default function App() {
     if (!query.trim() || !window.NAV_SEARCH) return [];
     return window.NAV_SEARCH.rankTitles(query, titles, (title) => inverseAliases[title] ?? []).slice(0, 24);
   }, [query, titles, inverseAliases]);
+  // 첫 타건이 느리지 않게 — 검색 모듈(자모 비교·정렬)을 화면이 뜬 뒤 한 번 미리 돌려 둔다(11-14 성능 메모: 첫 타건 147ms@4×CPU).
+  useEffect(() => {
+    if (!contract || !window.NAV_SEARCH) return;
+    const warm = () => { try { window.NAV_SEARCH!.rankTitles("노", titles, (title) => inverseAliases[title] ?? []); } catch { /* 미리 돌리기 실패는 무시 */ } };
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) {
+      const id = idle(warm, { timeout: 1200 });
+      return () => { (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id); };
+    }
+    const id = window.setTimeout(warm, 600);
+    return () => window.clearTimeout(id);
+  }, [contract, titles, inverseAliases]);
 
   function clearSongFromUrl() {
     const url = new URL(location.href);
@@ -622,13 +716,13 @@ export default function App() {
 
       <main>
         <section className="hero">
-                    <CreditControl mode={creditMode} hearts={hearts} filter={filter} onModeChange={(next) => { setCreditMode(next); setHearts(MODE_MAX[next]); }} onHeartsChange={setHearts} />
+                    <CreditControl mode={creditMode} hearts={hearts} filter={filter} onModeChange={pickCreditMode} onHeartsChange={pickHearts} />
           <SearchBox ref={searchRef} query={query} setQuery={updateQuery} clear={clearSearch} />
         </section>
 
         <section className={tab === "search" && query.trim() && !selectedTitle ? "content searching" : "content"} aria-live="polite">
           {missingSong && !selectedTitle && !goneMatches(contract, query).includes(missingSong) && <p className="gone-note" role="status">{(contract.navIndex.gone ?? []).includes(missingSong) ? `«${missingSong}» — PHOENIX 2 기체에서 빠진 곡입니다.` : `«${missingSong}» — 곡을 하나로 확인할 수 없습니다. 검색 결과에서 골라 주세요.`}</p>}
-          {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} reason={unavailable(contract, selectedTitle, creditMode, hearts)} onFullHearts={() => setHearts(MODE_MAX[creditMode])} onPremium={() => { setCreditMode("premium"); setHearts(MODE_MAX.premium); }} onOpenZone={openZoneFromSong} fromZone={songZone} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} />}
+          {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} mode={creditMode} hearts={hearts} reason={unavailable(contract, selectedTitle, creditMode, hearts)} onFullHearts={() => pickHearts(MODE_MAX[creditMode])} onPremium={() => pickCreditMode("premium")} onOpenZone={openZoneFromSong} fromZone={songZone} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} />}
           {tab === "search" && !selectedTitle && query.trim() && <SearchResults query={query} results={results} contract={contract} filter={filter} mode={creditMode} hearts={hearts} onChoose={chooseTitle} />}
           {/* 10-16 «존목록 검색 둘 말고 하나로 합쳐 · 빠른 시작 다 빼고 · 최근 찾기를 맨 밑에» — 첫 화면 = 검색칸 밑에 존 목록, 맨 밑에 최근 찾기 */}
           {!selectedTitle && !query.trim() && (tab === "search" || (tab === "zones" && !zone)) && <>
@@ -722,7 +816,7 @@ function SearchResults({ query, results, contract, filter, mode, hearts, onChoos
   </>;
 }
 
-function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, onBack, onOpenZone, fromZone }: { contract: PublicContract; title: string; filter: FilterKey; reason: Unavailable | null; onFullHearts(): void; onPremium(): void; onBack(): void; onOpenZone(zone: ZoneSelection, mark: ZoneMark): void; fromZone: ZoneSelection | null }) {
+function SongDetail({ contract, title, filter, mode, hearts, reason, onFullHearts, onPremium, onBack, onOpenZone, fromZone }: { contract: PublicContract; title: string; filter: FilterKey; mode: CreditMode; hearts: number; reason: Unavailable | null; onFullHearts(): void; onPremium(): void; onBack(): void; onOpenZone(zone: ZoneSelection, mark: ZoneMark): void; fromZone: ZoneSelection | null }) {
   const locations = locationsFor(contract, title, filter);
   const basis = fromZone ? locations.find((item) => item.kind === fromZone.kind && item.listKey === fromZone.key) : undefined;
   const neighbors = basis ? neighborTriplet(contract, basis, title, filter) : [];
@@ -746,6 +840,9 @@ function SongDetail({ contract, title, filter, reason, onFullHearts, onPremium, 
   async function share() {
     const shared = new URLSearchParams({ song: title });
     if (target) shared.set("chart", requested[0]);
+    // 받는 기기의 설정과 상관없이 같은 번호가 나오도록 지금 크레딧 상태를 함께 싣는다.
+    shared.set("mode", mode);
+    shared.set("hearts", String(hearts));
     const url = location.origin + location.pathname + "?" + shared.toString();
     if (navigator.share) await navigator.share({ title: `${title} 위치`, url });
     else await navigator.clipboard.writeText(url);

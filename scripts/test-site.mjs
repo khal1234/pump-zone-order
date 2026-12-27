@@ -105,6 +105,28 @@ check("admin retries eventually consistent suggestion list", feedbackSource.incl
 check("private inbox supports done and delete", feedbackSource.includes('status === "open" ? "done" : "open"') && feedbackSource.includes('method: "DELETE"'));
 check("daily reminder omits suggestion body", reminderSource.includes("확인하지 않은 익명 건의") && !reminderSource.includes("blob.message"));
 check("admin can test Discord without exposing webhook", feedbackSource.includes("Discord 알림 테스트") && reminderSource.includes('request.method === "POST" && isAdmin(request)'));
+// 공유 링크가 크레딧 상태를 들고 오고(세션 오버라이드), 기기 저장값은 덮어쓰지 않는다.
+check("deep links carry credit state without overwriting saved settings",
+  appSource.includes("function readCreditLink") && appSource.includes('params.get("mode")') && appSource.includes('params.get("hearts")')
+  && appSource.includes("if (creditOverride.current) return;") && appSource.includes('shared.set("mode", mode)') && appSource.includes('shared.set("hearts", String(hearts))'));
+// 구간확정 등급 카테고리 칸(러브 이즈 어 데인저 존 2 ORIGINAL 등)도 추정으로 표시한다.
+check("inferred evidence grade categories show the estimate badge",
+  appSource.includes("function isInferredGrade") && appSource.includes("isInferredGrade(row.src)")
+  && (contract.navIndex.cats["러브 이즈 어 데인저 존 2 (Try To B.P.M)"] ?? []).some((row) => row.tile === "ORIGINAL" && row.src === "구간확정"));
+// 위치 조회 캐시 — 카드마다 570곡 스캔을 되풀이하지 않는다.
+check("location lookups are cached per contract and filter",
+  appSource.includes("const contractIndex = new WeakMap") && appSource.includes("function warmCategoryIndex") && appSource.includes("index.locations.get(cacheKey)")
+  && appSource.includes("requestIdleCallback") && appSource.includes('rankTitles("노"'));
+// 오프라인 껍데기: 매니페스트·아이콘·서비스 워커 등록, nav_search 는 지연 스크립트.
+const indexHtml = await readFile(resolve("index.html"), "utf8");
+const mainSource = await readFile(resolve("src/main.tsx"), "utf8");
+const swSource = await readFile(resolve("public/sw.js"), "utf8");
+const manifest = JSON.parse(await readFile(resolve("public/manifest.webmanifest"), "utf8"));
+check("pwa manifest links icons and service worker registers",
+  indexHtml.includes('rel="manifest"') && indexHtml.includes("/manifest.webmanifest") && indexHtml.includes('src="/data/nav_search.js" defer')
+  && mainSource.includes("serviceWorker.register") && manifest.icons.length >= 3 && manifest.start_url === "/" && manifest.display === "standalone");
+check("service worker keeps html network-first and cleans old caches",
+  swSource.includes('request.mode === "navigate"') && swSource.includes('keys.filter((key) => key.startsWith("pzf-") && key !== CACHE)') && swSource.includes("/assets/") && swSource.includes("/data/"));
 
 await import("../public/data/nav_search.js");
 const search = globalThis.NAV_SEARCH;
