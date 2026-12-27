@@ -16,7 +16,7 @@ npm run check
 ```
 
 사이트는 `public/data/current.json`이 가리키는 버전 고정 계약을 읽는다. 검색 규칙은
-`public/data/nav_search.js` 한 파일을 「담에 할 것」 화면과 공유한다. CSV는 사이트가 직접
+`public/data/nav_search.js` 한 파일에 모여 있으며 사이트가 그대로 불러 쓴다. CSV는 사이트가 직접
 읽지 않으며 사용자가 관리할 대상도 아니다.
 
 XSanity의 검증된 계약을 이 저장소로 옮길 때는 다음 생성기를 쓴다.
