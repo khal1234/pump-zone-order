@@ -264,15 +264,24 @@ check("play-done deducts with spend(), resets the credit at zero, returns to res
   && appSource.includes('className="play-done-button"') && appSource.includes('onPlayDone={completePlay}')
   && !appSource.includes("hearts - playCost") && !appSource.includes("PLAY_COST") && !appSource.includes("ARCADE_COST")
   && stylesSource.includes(".play-toast") && stylesSource.includes(".play-done-button"));
-check("service worker version bumped for home button", swSource.includes('const SW_VERSION = "2026-12-28-homebtn";'));
-// 라이트 모드 홈 바탕 — 다크 body::before 처럼 좌우 위쪽 민트·틸 방사형 빛 + 48px 어두운 틴트 격자. 카드 안 대비는 그대로.
+check("service worker version bumped for recent strip on top", swSource.includes('const SW_VERSION = "2026-12-28-recent-top";'));
+// 2026-12-28 «최근 찾기» 검색창 바로 아래 한 줄(라벨 + 칩 가로 스크롤, 스크롤바 숨김) · 난이도존 위 · 기록 0개면 숨김.
+const landingAt = appSource.indexOf("<SearchLanding onChoose={chooseTitle}");
+check("recent strip sits right above the zone browser in one scrollable row",
+  landingAt > 0 && landingAt < appSource.indexOf("<ZoneBrowser contract={contract} filter={filter} zone={null}")
+  && appSource.includes('className="recent-strip"') && appSource.includes('className="recent-label"')
+  && appSource.includes("{recent.length > 0 && <div className=\"recent-strip\">")
+  && stylesSource.includes(".recent-strip { display: flex; flex-direction: row; flex-wrap: nowrap;")
+  && stylesSource.includes(".recent-chips { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap;")
+  && stylesSource.includes("overflow-x: auto") && stylesSource.includes("scrollbar-width: none")
+  && stylesSource.includes(".recent-chips::-webkit-scrollbar { display: none; }"));
+// 2026-12-28 «장식용인데 … 굳이지싶네» — 48px 격자는 다크·라이트 모두 빼고 민트·틸 방사형 빛만 남긴다.
 const lightBg = stylesSource.match(/:root\[data-theme="light"\] body::before[\s\S]*?\n\}/)?.[0] ?? "";
-check("light theme adds mint/teal radial glow and a subtle 48px dark-tint grid behind opaque cards",
+check("backgrounds keep only mint/teal radial glows — the 48px grid is gone in both themes",
   lightBg.includes("radial-gradient(circle at 13% 2%, rgba(16, 152, 118, .24), transparent 29rem)")
   && lightBg.includes("radial-gradient(circle at 88% 12%, rgba(34, 116, 102, .20), transparent 26rem)")
-  && lightBg.includes("linear-gradient(rgba(16, 48, 42, .052) 1px, transparent 1px)")
-  && lightBg.includes("linear-gradient(90deg, rgba(16, 48, 42, .052) 1px, transparent 1px)")
-  && lightBg.includes("background-size: auto, auto, 48px 48px, 48px 48px, auto;")
+  && !lightBg.includes("linear-gradient(rgba(16, 48, 42")
+  && !stylesSource.includes("48px 48px")
   && stylesSource.includes(':root[data-theme="light"] .app-shell .hero::before')
   && stylesSource.includes("radial-gradient(circle at 13% 2%, rgba(36, 159, 125, .2), transparent 27rem)")
   && stylesSource.includes("--surface: #f8fbf9;") && stylesSource.includes("--surface-2: #ffffff;"));

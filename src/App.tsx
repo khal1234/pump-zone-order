@@ -861,10 +861,10 @@ export default function App() {
           {missingSong && !selectedTitle && !goneMatches(contract, query).includes(missingSong) && <p className="gone-note" role="status">{(contract.navIndex.gone ?? []).includes(missingSong) ? `«${missingSong}» — PHOENIX 2 기체에서 빠진 곡입니다.` : `«${missingSong}» — 곡을 하나로 확인할 수 없습니다. 검색 결과에서 골라 주세요.`}</p>}
           {tab === "search" && selectedTitle && <SongDetail contract={contract} title={selectedTitle} filter={filter} mode={creditMode} hearts={hearts} reason={unavailable(contract, selectedTitle, creditMode, hearts)} creditOpen={detailCreditOpen} onToggleCredit={() => setDetailCreditOpen((open) => !open)} onModeChange={pickCreditMode} onHeartsChange={pickHearts} onFullHearts={() => pickHearts(MODE_MAX[creditMode])} onPremium={() => pickCreditMode("premium")} onBack={() => { if (returnZone) { history.back(); return; } setSelectedTitle(null); clearSongFromUrl(); }} onSearch={searchFromDetail} onOpenZone={openZoneFromSong} onPlayDone={completePlay} fromZone={songZone} />}
           {tab === "search" && !selectedTitle && query.trim() && <SearchResults query={query} results={results} contract={contract} filter={filter} mode={creditMode} hearts={hearts} onChoose={chooseTitle} />}
-          {/* 10-16 «존목록 검색 둘 말고 하나로 합쳐 · 빠른 시작 다 빼고 · 최근 찾기를 맨 밑에» — 첫 화면 = 검색칸 밑에 존 목록, 맨 밑에 최근 찾기 */}
+          {/* 10-16 «존목록 검색 둘 말고 하나로 합쳐 · 빠른 시작 다 빼고» · 2026-12-28 «최근 찾기»는 검색칸 바로 아래 한 줄로 옮기고 그 밑에 존 목록 */}
           {!selectedTitle && !query.trim() && (tab === "search" || (tab === "zones" && !zone)) && <>
-            <ZoneBrowser contract={contract} filter={filter} zone={null} setZone={openZone} onChoose={chooseTitle} />
             <SearchLanding onChoose={chooseTitle} recent={recent} onMore={() => changeTab("recent")} />
+            <ZoneBrowser contract={contract} filter={filter} zone={null} setZone={openZone} onChoose={chooseTitle} />
           </>}
           {tab === "zones" && zone && <ZoneBrowser contract={contract} filter={filter} zone={zone} mark={zoneMark} setZone={openZone} onChoose={chooseTitle} />}
           {tab === "recent" && <RecentView recent={recent} onChoose={chooseTitle} onBack={goHome} onClear={() => { setRecent([]); try { localStorage.removeItem(RECENT_KEY); } catch { /* 저장 실패 시 화면 상태 유지 */ } }} />}
@@ -922,13 +922,17 @@ function CreditControl({ mode, hearts, filter, onModeChange, onHeartsChange }: {
   </div>;
 }
 
-const RECENT_SHOWN = 5;   // 검색 밑에 바로 보이는 최근 기록 수 — 폰 한 화면에 두 줄 안쪽
+const RECENT_SHOWN = 5;   // 검색 바로 아래 한 줄에 보이는 최근 기록 수(넘치면 가로 스크롤)
 
 function SearchLanding({ onChoose, recent, onMore }: { onChoose(title: string): void; recent: string[]; onMore(): void }) {
-  // 최근 찾기는 검색 바로 밑에 RECENT_SHOWN 개 — 더 있으면 «더보기» 로 전체 목록(10-16 사용자 «최근 찾기 날리고 검색 바로 밑에 … 더보기 같이 버튼 눌러서 이동»)
+  // 2026-12-28 «최근 찾기» 검색창 바로 아래 한 줄 — 라벨 옆으로 칩이 가로로 흐르고, 더 있으면 «더보기» 로 전체 목록(10-16 «최근 찾기 … 검색 바로 밑에 … 더보기 같이 버튼 눌러서 이동»)
+  // 기록이 없으면 아무것도 그리지 않는다(빈 줄 남김 없음).
   return <>
-    {recent.length > 0 && <div className="recent-strip"><div className="recent-head"><b>최근 찾기</b>{recent.length > RECENT_SHOWN && <button className="text-button" onClick={onMore}>더보기</button>}</div>
-      <div className="recent-chips">{recent.slice(0, RECENT_SHOWN).map((title) => <button key={title} onClick={() => onChoose(title)}>{title}</button>)}</div></div>}
+    {recent.length > 0 && <div className="recent-strip">
+      <b className="recent-label">최근 찾기</b>
+      <div className="recent-chips">{recent.slice(0, RECENT_SHOWN).map((title) => <button key={title} onClick={() => onChoose(title)}>{title}</button>)}</div>
+      {recent.length > RECENT_SHOWN && <button className="text-button recent-more" onClick={onMore}>더보기</button>}
+    </div>}
   </>;
 }
 

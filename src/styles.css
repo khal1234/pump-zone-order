@@ -53,14 +53,13 @@ button { color: inherit; }
 button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb, var(--mint) 55%, transparent); outline-offset: 3px; }
 svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
+/* 2026-12-28 «장식용인데 장식으로 넣기엔 그닥 안이쁜느낌 / 굳이지싶네» — 다크·라이트 모두 48px 격자를 빼고 민트·틸 방사형 빛만 남긴다 */
 body::before {
   content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
   background:
     radial-gradient(circle at 13% 2%, rgba(36, 159, 125, .2), transparent 27rem),
-    radial-gradient(circle at 88% 12%, rgba(40, 88, 82, .18), transparent 24rem),
-    linear-gradient(rgba(255,255,255,.018) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px);
-  background-size: auto, auto, 48px 48px, 48px 48px;
+    radial-gradient(circle at 88% 12%, rgba(40, 88, 82, .18), transparent 24rem);
+  background-size: auto;
 }
 
 .app-shell { min-height: 100vh; padding-bottom: 100px; }
@@ -364,11 +363,13 @@ main { max-width: 1100px; margin: 0 auto; padding: 52px 28px 20px; }
 /* 새 버전 알림(10-16) · 검색 밑 최근 찾기(10-16) */
 .update-banner { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 9px 14px; background: var(--mint); color: var(--on-mint); font-size: 13px; font-weight: 700; }
 .update-banner button { padding: 5px 12px; border: 0; border-radius: 8px; background: var(--on-mint); color: var(--mint); font: inherit; cursor: pointer; }
-.recent-strip { margin: 0 0 14px; }
-.recent-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.recent-head b { font-size: 12px; color: var(--muted); }
-.recent-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.recent-chips button { max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: inherit; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* 2026-12-28 «최근 찾기» 검색창 바로 아래 한 줄 — 라벨 옆으로 칩이 가로로 흐르고 넘치면 가로 스크롤(스크롤바 숨김), 높이 34px */
+.recent-strip { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px; height: 34px; min-height: 34px; margin: 0 0 10px; }
+.recent-label { flex: none; color: var(--muted); font-size: 12px; line-height: 1; white-space: nowrap; }
+.recent-chips { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; }
+.recent-chips::-webkit-scrollbar { display: none; }
+.recent-chips button { flex: none; max-width: 190px; height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: inherit; font-size: 12px; line-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.recent-more { flex: none; height: 34px; padding: 0 10px; border-radius: 999px; font-size: 11px; }
 .bottom-nav { grid-template-columns: repeat(2, 1fr); }   /* 최근 찾기 버튼을 뺐다(10-16) — 검색 밑으로 옮김 */
 /* 10-16 «노말에서 고를 수 있는 곡 날려 · 피닉스2 아케이드 위에 여백 줄여» */
 main { padding-top: 12px; }
@@ -386,9 +387,8 @@ main { padding-top: 12px; }
 .search-box { height: 46px; border-radius: 14px; padding: 0 12px 0 14px; }
 .search-box input { font-size: 15px; }
 .recent-strip { margin-bottom: 10px; }
-.recent-head { margin-bottom: 4px; }
-.recent-head .text-button { padding: 3px 9px; font-size: 11px; }
-.recent-chips button { padding: 4px 9px; }
+.recent-chips button { padding: 0 9px; }
+.recent-more { padding: 0 9px; }
 .section-heading h2 { font-size: 20px; }
 @media (max-width: 560px) {
   .topbar { height: 46px; padding: 0 15px; }
@@ -419,8 +419,8 @@ main { padding-top: 12px; }
 .heart-buttons button { min-width: 36px; min-height: 44px; font-size: 21px; }
 .credit-control + .search-box { margin-top: var(--gap); }
 .search-box { height: 48px; }
-.recent-strip { margin-top: var(--gap); margin-bottom: var(--gap); }
-.recent-chips button { min-height: 34px; }
+.recent-strip { margin-top: 0; margin-bottom: var(--gap); }
+.recent-chips button { height: 34px; }
 .section-heading { margin-bottom: calc(var(--gap) * .8); }
 .quick-grid button { min-height: 44px; }
 .data-footer { margin-top: var(--gap); }
@@ -455,7 +455,8 @@ main { padding-top: 12px; }
   .topbar { height: 40px; }
   .search-box { height: 42px; }
   .quick-grid button { min-height: 40px; }
-  .recent-chips button { min-height: 30px; }
+  .recent-strip { height: 30px; min-height: 30px; }
+  .recent-chips button, .recent-more { height: 30px; line-height: 28px; }
   .section-heading h2 { font-size: 18px; }
 }
 /* 고정 머리 판 고침 — 세로 flex 안에서 margin:auto 인 머리·본문이 내용 폭으로 줄던 것 · 목록 줄이 눌려 겹치던 것 */
@@ -554,7 +555,6 @@ button.heart-count { border: 0; background: transparent; padding: 6px 4px; curso
 .detail-head h2 { margin: 4px 0 0; text-align: left; font-size: 20px; white-space: normal; }
 .detail-view .route-groups { margin-top: 4px; }
 .route-row { padding-top: 6px; padding-bottom: 6px; }
-.recent-strip { margin-top: 14px; }
 .neighbor-strip.compact { margin: 2px 0 4px; }
 .neighbor-strip.compact > div { padding: 8px 10px; min-height: 0; }
 button.brand { border: 0; padding: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
@@ -614,8 +614,8 @@ body::before { background: var(--page-bg); background-size: auto; }
 /* 붙는 머리는 같은 고정 바탕을 제 띠 높이만큼 잘라 깐다 — 불투명하면서 바탕 빛과 이음매가 없다(clip-path 가 띠 밖을 자름) */
 .app-shell .hero, .zone-head, .detail-head { background: transparent; box-shadow: none; }
 .app-shell .hero::before, .zone-head::before, .detail-head::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--page-bg), var(--bg); pointer-events: none; }
-/* 라이트 모드 바탕 — 다크 body::before 처럼 좌우 위쪽 민트·틸 방사형 빛 + 48px 격자(흰색 대신 어두운 틴트).
-   다크와 비슷한 강도로 티 나게(방사형 민트 .24 / 틸 .20 · 격자 .052)만 깔고, 카드(--surface · --surface-2) 안의 글자 대비는 그대로 둔다.
+/* 라이트 모드 바탕 — 다크와 같은 결로 좌우 위쪽 민트·틸 방사형 빛만(2026-12-28 48px 격자 뺌).
+   방사형 민트 .24 / 틸 .20 만 깔고, 카드(--surface · --surface-2) 안의 글자 대비는 그대로 둔다.
    붙는 머리(hero·zone-head·detail-head)의 ::before 도 같은 바탕을 써서 이음매가 없다. */
 :root[data-theme="light"] body::before,
 :root[data-theme="light"] .app-shell .hero::before,
@@ -624,10 +624,8 @@ body::before { background: var(--page-bg); background-size: auto; }
   background:
     radial-gradient(circle at 13% 2%, rgba(16, 152, 118, .24), transparent 29rem),
     radial-gradient(circle at 88% 12%, rgba(34, 116, 102, .20), transparent 26rem),
-    linear-gradient(rgba(16, 48, 42, .052) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(16, 48, 42, .052) 1px, transparent 1px),
     var(--page-bg);
-  background-size: auto, auto, 48px 48px, 48px 48px, auto;
+  background-size: auto;
 }
 
 /* 단추 면을 한 단 밝게 · 선 대신 옅은 안쪽 빛 + 그림자 · 묶음 색 9%(난이도 = 민트/코랄 · 시리즈 = 금 · 카테고리 = 파랑) — 시안 2 · B */
