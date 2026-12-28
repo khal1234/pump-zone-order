@@ -335,8 +335,9 @@ function listFor(contract: PublicContract, location: LocationItem, filter: Filte
   return categoryEntries(contract, location.listKey, filter).map(({ title, position }) => ({ title, position }));
 }
 
-function Icon({ name }: { name: "search" | "zones" | "recent" | "sun" | "moon" | "back" | "share" | "close" }) {
+function Icon({ name }: { name: "search" | "zones" | "recent" | "sun" | "moon" | "back" | "share" | "close" | "home" }) {
   const paths = {
+    home: <><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v10h12V10"/></>,
     search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
     zones: <><path d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z"/></>,
     recent: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
@@ -460,8 +461,7 @@ export default function App() {
   const ejectPending = useRef(false);
   // 10-16 «검색으로 들어가면 위치 좌우는 굳이 나올 필요 없어 · 존에서 눌러 들어가면 그 존과 관련시켜 좌우 곡» — 곡을 연 존
   const [songZone, setSongZone] = useState<ZoneSelection | null>(null);
-  const [tourOpen, setTourOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const pendingScroll = useRef<number | "first" | "mark" | null>(null);
   // 11-14 점검 — 곡 화면에서 연 존 목록은 그 곡 줄을 가운데에 두고 표시한다(존 타일에서 연 목록은 10-16 대로 첫 곡).
   const [zoneMark, setZoneMark] = useState<ZoneMark | null>(null);
@@ -542,7 +542,7 @@ export default function App() {
       const target = event.target as HTMLElement | null;
       // 한글 입력기는 keydown 의 key 가 «Process» 로 온다 — 그것도 글자 치기로 본다
       const typing = !event.metaKey && !event.ctrlKey && !event.altKey && ((event.key.length === 1 && event.key !== " ") || event.key === "Process")
-        && !target?.closest?.("input, textarea, select, [contenteditable], .tour, .help-sheet, .feedback-dialog");
+        && !target?.closest?.("input, textarea, select, [contenteditable], .info-sheet, .feedback-dialog");
       if (!shortcut && !typing) return;
       if (shortcut) event.preventDefault();
       setTab("search");
@@ -799,29 +799,6 @@ export default function App() {
     setZone(next);
   }
 
-  // 안내 예시 곡 — 싱글 난이도존에 여러 번 나오는 곡(노스텔지어: S3·S5·S8 …)
-  const TOUR_SONG = "노스텔지어";
-  function tourHome() { goHome(); scrollTopNext.current = false; }
-  function tourSteps(): TourStep[] {
-    const songZone = (): ZoneSelection | null => {
-      const first = locationsFor(contract!, TOUR_SONG, filter).find((item) => item.kind === "level");
-      return first ? { kind: first.kind, key: first.listKey, label: first.label } : null;
-    };
-    // 10-16 «노스텔지어 예를 들 거면 실제 있는 걸 가지고 하던가 S3을 하지 왜 없는 S4를 하지» — 예시 곡의 실제 첫 존 이름을 쓴다
-    // 같은 사용자 «그리고 S3(S4)만 가리켜» — ⑤ 는 상자 전체가 아니라 그 단추 하나만 밝힌다(첫 단추 = 예시 곡의 첫 싱글 존).
-    const exampleZone = songZone()?.label ?? "S3";
-    // 11-14 주인 «추천대로 해»(점검 세션 시안 B) — 걸음은 여섯(첫 화면 넷 + 곡 화면 둘), 글은 두 줄 안.
-    //   최근 찾기 걸음을 빼서, 기록이 없는 폰에서 «8 / 10» 다음 «10 / 10» 으로 건너뛰던 것도 없어진다.
-    return [
-      { target: ".credit-control", title: "크레딧 · 하트", body: "노말/프리미엄과 남은 하트를 맞춥니다. 하트가 줄어 빠지는 곡까지 번호에 넣습니다.", do: () => tourHome() },
-      { target: ".content.searching button", title: "곡 검색", body: "곡 이름을 치고, 결과에서 곡을 누릅니다.", do: () => { setSelectedTitle(null); setTab("search"); setQuery(TOUR_SONG); } },
-      { target: ".route-options button", title: "곡이 있는 자리", body: `존마다 기체 번호입니다. ${exampleZone} 같은 단추를 누르면 그 존 목록으로 갑니다.`, do: () => { setZone(null); setTab("search"); setQuery(""); setSelectedTitle(TOUR_SONG); } },  // 최근 찾기에 남기지 않게 chooseTitle 을 안 쓴다
-      { target: () => { const rows = [...document.querySelectorAll(".zone-song-list button")].filter((row) => row.querySelector("span")?.textContent === TOUR_SONG); return rows[Math.floor(rows.length / 2)] ?? null; }, title: "존 목록", body: "기체 화면 번호 그대로입니다. 뒤로가기로 돌아갑니다.", do: () => { const z = songZone(); if (z) { setSelectedTitle(TOUR_SONG); openZoneFromSong(z); pendingScroll.current = null; setZoneMark(null); } } },
-      { target: ".side-toggle", title: "존 바로 고르기", body: "곡을 몰라도 존을 눌러 순서를 봅니다. 싱글/더블은 이 단추로 바꿉니다.", do: () => tourHome() },
-      { target: "button.brand", title: "처음으로", body: "어디서든 왼쪽 위 로고를 누르면 첫 화면입니다." },
-    ];
-  }
-
   function goHome() {
     setMissingSong(null);
     history.pushState(null, "", location.pathname);
@@ -841,6 +818,9 @@ export default function App() {
     // 10-16 «검색 누르면 키보드 뜨는거 안뜨게» — 탭 전환은 입력칸에 초점을 주지 않는다(입력은 사용자가 칸을 누를 때만).
   }
 
+  // 홈(로비) — 검색어·곡 상세·존 목록·최근 찾기가 아닌 첫 화면. 여기서만 제목·기준일을 보여 주고, 다른 화면은 상단에 ⌂ 홈 버튼을 둔다.
+  const homeView = !selectedTitle && !query.trim() && tab !== "recent" && !(tab === "zones" && zone);
+
   if (error) return <FatalState message={error} />;
   if (!contract) return <LoadingState />;
 
@@ -848,14 +828,14 @@ export default function App() {
     <div className={tab === "zones" && zone ? "app-shell zone-open" : "app-shell"}>
       <header className="topbar">
         {/* 10-16 «5key 생각하면 저거(로고) 눌러서 가는게 맞겠다» — 왼쪽 위 로고를 누르면 첫 화면 */}
-        <button className="brand" onClick={goHome} aria-label="첫 화면으로">
-          <div className="brand-mark" aria-hidden="true"><span>↖</span><b>P</b><span>↗</span></div>
-          {/* 11-14 점검 — 자료 기준일을 화면에(«데이터 연결됨» 은 연결만 말한다) */}
-          <div><strong>ZONE FINDER</strong><small>{contract.game.contentThrough}{contract.dataDate ? ` · ${contract.dataDate.slice(2).replace(/-/g, ".")} 기준` : ""}</small></div>
-        </button>
-        {/* 10-16 «존 파인더 우측에 ? 누르면 가이드 · 버튼 어떤 순서대로 누르면 어떻게 동작하는지 하이라이트 느낌으로 순차적으로» */}
-        {/* 11-14 주인 «? 눌렀을 때 설명이라던가» → «추천대로 해» — 먼저 세 줄 한 장, 더 볼 사람만 «화면 따라 보기» */}
-        <button className="help-button" onClick={() => setHelpOpen(true)} aria-label="사용 안내">?</button>
+        <div className="topbar-start">
+          <button className="brand" onClick={goHome} aria-label={homeView ? "첫 화면으로" : "홈으로"}>
+            <div className="brand-mark" aria-hidden="true"><span>↖</span><b>P</b><span>↗</span></div>
+            {/* 홈에서만 앱 이름과 자료 기준일을(«데이터 연결됨» 은 연결만 말한다) — 다른 화면은 ⌂ 홈 버튼으로 바꾼다 */}
+            {homeView && <div className="brand-text"><strong>펌프 존 위치 찾기</strong><small>{contract.game.contentThrough}{contract.dataDate ? ` · ${contract.dataDate.slice(2).replace(/-/g, ".")} 기준` : ""}</small></div>}
+          </button>
+          {!homeView && <button className="home-button" onClick={goHome} aria-label="홈으로"><Icon name="home" /><span>홈</span></button>}
+        </div>
         <div className="top-actions">
           <div className={`sync-pill ${loadState === "cached" ? "cached" : ""}`}>
             <span></span>{loadState === "cached" ? "오프라인 저장본" : "데이터 연결됨"}
@@ -868,8 +848,6 @@ export default function App() {
         </div>
       </header>
 
-      {helpOpen && <HelpSheet onTour={() => { setHelpOpen(false); tourHome(); setTourOpen(true); }} onClose={() => setHelpOpen(false)} />}
-      {tourOpen && <Tour steps={tourSteps()} onClose={() => { setTourOpen(false); goHome(); }} />}
       {loadState === "cached" && <div className="offline-banner">새 자료를 열 수 없어 마지막 저장본을 표시합니다.</div>}
       {loadState === "unsaved" && <div className="offline-banner">최신 자료를 표시 중입니다. 이 기기에 저장하지 못했습니다.</div>}
 
@@ -893,10 +871,11 @@ export default function App() {
         </section>
       </main>
       {/* 10-16 «관리는 내가 필요한거니 유저가 잘 안보일 수 있게 맨 아래 하단으로» */}
-      <footer className="admin-foot"><button onClick={openAdmin}>관리</button></footer>
+      <footer className="admin-foot"><button onClick={() => setInfoOpen(true)}>정보</button><button onClick={openAdmin}>관리</button></footer>
 
       {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
       {adminOpen && <FeedbackAdmin onClose={closeAdmin} />}
+      {infoOpen && <InfoSheet contract={contract} onClose={() => setInfoOpen(false)} />}
       {playToast && <div className="play-toast" role="status" aria-live="polite">
         <span>{playToast.text}</span>
         {playToast.undo && <button onClick={undoPlayDone}>되돌리기 ↶</button>}
@@ -1145,9 +1124,12 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
     const category = zone.kind === "category" ? categoryEntries(contract, zone.key, filter) : [];
     const categoryTotal = category.reduce((max, row) => Math.max(max, row.total), 0);
     const countLabel = categoryTotal > rows.length ? `${rows.length}곳 확인 · 전체 ${categoryTotal}칸` : contract.finder.modeRows?.[zone.key] ? `${rows.length}칸` : `${rows.length}곡`;
+    const pair = zone.pair && zone.pair.length > 1 ? zone.pair : null;
     return <div className="zone-detail"><div className="zone-head"><button className="back-button" onClick={() => setZone(null)}><Icon name="back" /> 존 목록</button>
       {/* 10-16 «124곡 · 프리미엄 전체 곡 이거 빼고 S20을 level 옆에 붙이고 level 을 존 목록 버튼 약간 옆으로» — 한 줄 머리 */}
-      <div className="zone-title" title={`${countLabel} · ${FILTERS.find((item) => item.key === filter)?.label}`}>{/* 10-16 «LEVEL 빼고 S8만 · SERIES·CATEGORY 도 빼고» */}<h2>{zone.label}</h2></div></div>
+      <div className="zone-title" title={`${countLabel} · ${FILTERS.find((item) => item.key === filter)?.label}`}>{/* 10-16 «LEVEL 빼고 S8만 · SERIES·CATEGORY 도 빼고» */}<h2>{zone.label}</h2></div>
+      {/* 홈에서 S1~2 로 묶은 타일 — 위치 계산은 그대로 두고 상단의 작은 S1 / S2 전환 버튼으로 실제 채널을 본다 */}
+      {pair && <div className="zone-pair" role="group" aria-label="S1 / S2 전환">{pair.map((key) => <button key={key} className={key === zone.key ? "active" : ""} aria-pressed={key === zone.key} onClick={() => { if (key !== zone.key) setZone({ ...zone, key }); }}>{levelLabel(key, contract.navIndex.levelFold ?? {})}</button>)}</div>}</div>
       {contract.finder.modeRows?.[zone.key] ? <div className="zone-song-list">{rows.map((row) => <div className="zone-row-static" key={`${row.position}:${row.title}`}><b>{row.position}</b><span>{row.title}</span></div>)}<p className="zone-note">곡은 매칭된 상대와 함께 정해져서 목록이 없습니다.</p></div> :
       // 10-16 «무한 스크롤 하니까 오히려 불편하네 · 위아래로 1세트씩 · 1 바로 위에 xx 후 1까지» — 목록을 위·가운데·아래 세 벌만 깔고
       // 가운데 벌 첫 곡에서 시작한다. 위로 올리면 마지막 번호부터 거꾸로, 아래로 내리면 한 바퀴 더 나오고 끝난다.
@@ -1172,6 +1154,21 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
   const single = contract.finder.subs["DIFFICULTY ZONE SINGLE"] ?? [];
   const double = contract.finder.subs["DIFFICULTY ZONE DOUBLE"] ?? [];
   const numericSort = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1));
+  // 홈 타일 6×4 — S1·S2 는 위치 계산을 합치지 않고 타일만 «S1~2» 로 묶는다(열면 상단 S1 / S2 전환 버튼으로 각 채널을 그대로 본다).
+  const singleFold = contract.navIndex.levelFold ?? {};
+  const singleSorted = single.slice().sort(numericSort);
+  const singleItems: Array<{ key: string; label?: string; count: number; countLabel?: string }> = [];
+  for (let i = 0; i < singleSorted.length; i += 1) {
+    const key = singleSorted[i];
+    if (key === "S1" && singleSorted[i + 1] === "S2") {
+      const count = zoneRows(contract, { kind: "level", key: "S1", label: "S1" }, filter).length
+        + zoneRows(contract, { kind: "level", key: "S2", label: "S2" }, filter).length;
+      singleItems.push({ key: "S1~2", label: "S1~2", count });
+      i += 1;
+    } else {
+      singleItems.push({ key, label: levelLabel(key, singleFold), count: zoneRows(contract, { kind: "level", key, label: levelLabel(key, singleFold) }, filter).length });
+    }
+  }
   const categoryItems: Array<{ key: string; label?: string; count: number; countLabel?: string }> = contract.finder.tiles.flatMap((tile) => {
     if (tile.name === "CO-OP") {
       const coopRows = contract.finder.coopSongs ?? [];
@@ -1195,7 +1192,9 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
   for (const [mode, list] of Object.entries(contract.finder.modeSongs ?? {})) categoryItems.push({ key: mode, count: list.length, countLabel: `${list.length}곡` });
   const isMode = (key: string) => Boolean(contract.finder.modeSongs?.[key] || contract.finder.modeRows?.[key]);
   const groups: Record<ZoneGroupKey, { title: string; color: string; items: Array<{ key: string; label?: string; count: number; countLabel?: string }>; choose(key: string): void }> = {
-    single: { title: "싱글 난이도존", color: "mint", items: single.sort(numericSort).map((key) => ({ key, count: zoneRows(contract, { kind: "level", key, label: key }, filter).length, label: levelLabel(key, contract.navIndex.levelFold ?? {}) })), choose: (key) => setZone({ kind: "level", key, label: levelLabel(key, contract.navIndex.levelFold ?? {}) }) },
+    single: { title: "싱글 난이도존", color: "mint", items: singleItems, choose: (key) => key === "S1~2"
+      ? setZone({ kind: "level", key: "S1", label: "S1~2", pair: ["S1", "S2"] })
+      : setZone({ kind: "level", key, label: levelLabel(key, contract.navIndex.levelFold ?? {}) }) },
     double: { title: "더블 난이도존", color: "coral", items: double.sort(numericSort).map((key) => ({ key, count: zoneRows(contract, { kind: "level", key, label: key }, filter).length, label: levelLabel(key, contract.navIndex.levelFold ?? {}) })), choose: (key) => setZone({ kind: "level", key, label: levelLabel(key, contract.navIndex.levelFold ?? {}) }) },
     series: { title: "시리즈존", color: "gold", items: contract.finder.seriesOrder.map((key) => ({ key, count: zoneRows(contract, { kind: "series", key, label: key }, filter).length })), choose: (key) => setZone({ kind: "series", key, label: key }) },
     category: { title: "카테고리", color: "blue", items: categoryItems, choose: (key) => setZone((contract.finder.catSongs[key] || contract.finder.categoryMirrors?.[key]) ? { kind: "category", key, label: key } : { kind: "channel", key, label: key === "CO-OP" ? "코옵 채널" : isMode(key) ? key : `${key} 채널` }) },
@@ -1204,7 +1203,7 @@ function ZoneBrowser({ contract, filter, zone, mark = null, setZone, onChoose }:
   // 10-16 «싱글/더블로 여기도 토글형으로» — 버튼 하나, 누르면 다른 쪽
   const sideToggle = <div className="side-toggle"><DropToggle small labels={["싱글", "더블"]} second={side === "double"} onToggle={() => pickSide(side === "single" ? "double" : "single")} ariaLabel={`지금 ${side === "single" ? "싱글" : "더블"} — 눌러서 바꾸기`} /></div>;
   return <>
-    {shown.map((key) => <ZoneGroup key={key} title={key === side ? "난이도존" : groups[key].title} color={groups[key].color} items={groups[key].items} choose={groups[key].choose} wide={key === "series" || key === "category"} hideCount extra={key === side ? sideToggle : undefined} />)}
+    {shown.map((key) => <ZoneGroup key={key} title={key === side ? "난이도존" : groups[key].title} color={groups[key].color} items={groups[key].items} choose={groups[key].choose} wide={key === "series" || key === "category"} hideCount inlineOver={key === side && side === "single"} extra={key === side ? sideToggle : undefined} />)}
   </>;
 }
 
@@ -1226,9 +1225,9 @@ function zoneRows(contract: PublicContract, zone: ZoneSelection, filter: FilterK
   return listFor(contract, fake, filter);
 }
 
-function ZoneGroup({ title, color, items, choose, wide, hideCount, extra }: { title: string; color: string; items: Array<{ key: string; count: number; countLabel?: string; label?: string }>; choose(key: string): void; wide?: boolean; hideCount?: boolean; extra?: React.ReactNode }) {
+function ZoneGroup({ title, color, items, choose, wide, hideCount, extra, inlineOver }: { title: string; color: string; items: Array<{ key: string; count: number; countLabel?: string; label?: string }>; choose(key: string): void; wide?: boolean; hideCount?: boolean; extra?: React.ReactNode; inlineOver?: boolean }) {
   return <section className="zone-group" data-tone={color}><div className="zone-group-title"><span className={color}></span><h3>{title}</h3>{extra}{!hideCount && <small>{items.length}개</small>}</div>
-    <div className={wide ? "zone-grid wide" : "zone-grid names"}>{items.map((item) => <button key={item.key} className={!wide && (item.label ?? item.key).length > 4 ? "span2" : undefined} onClick={() => choose(item.key)}><strong>{item.label ?? item.key}</strong>{!hideCount && <span>{item.countLabel ?? `${item.count}곡`}</span>}</button>)}</div>
+    <div className={wide ? "zone-grid wide" : "zone-grid names"}>{items.map((item) => <button key={item.key} className={!wide && (item.label ?? item.key).length > 4 ? (inlineOver ? "long-inline" : "span2") : undefined} onClick={() => choose(item.key)}><strong>{item.label ?? item.key}</strong>{!hideCount && <span>{item.countLabel ?? `${item.count}곡`}</span>}</button>)}</div>
   </section>;
 }
 
@@ -1251,83 +1250,27 @@ function FatalState({ message }: { message: string }) {
   return <div className="state-screen error"><div className="brand-mark"><span>↖</span><b>!</b><span>↗</span></div><h1>데이터를 열지 못했습니다</h1><p>{message}</p><button onClick={() => location.reload()}>다시 불러오기</button></div>;
 }
 
-// 사용 안내 — 실제로 누르는 순서대로 화면을 움직이며 하나씩 밝혀 보여 준다.
-//   10-16 «검색 후에 곡 누르는 거랑 곡 눌러서 S4 누르면 이동되는 거까지도» — 단계마다 할 일(do)을 먼저 하고, 그린 뒤 목표를 찾는다.
-//   목표가 없으면(예: 최근 찾기가 빈 사람) 그 단계는 건너뛴다.
-type TourStep = { target: string | (() => Element | null); title: string; body: string; do?: () => void };
 
-// «?» 를 누르면 먼저 뜨는 한 장 — 이 사이트가 무엇을 하는지 세 줄(11-14 점검 세션 시안 A · 주인 «추천대로 해»)
-function HelpSheet({ onTour, onClose }: { onTour(): void; onClose(): void }) {
+// 공개 앱에 꼭 필요한 자료 정보 — 하단 «관리» 옆 작은 «정보» 링크로 연다.
+//   데이터 출처·기준일·정확도(추정)·기기 저장만·저작권을 조용히 안내한다(«?» 도움말·걸음 안내는 뺐다).
+function InfoSheet({ contract, onClose }: { contract: PublicContract; onClose(): void }) {
   useEffect(() => {
     const esc = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
-  return <div className="help-backdrop" onClick={onClose}>
-    <div className="help-sheet" role="dialog" aria-modal="true" aria-label="존 파인더 설명" onClick={(event) => event.stopPropagation()}>
-      <h2>오락실 선곡 화면에서<br />이 곡이 <em>몇 번째</em>인지 알려 줍니다</h2>
-      <ol>
-        <li><i>1</i><span>지금 크레딧(노말·프리미엄)과 남은 하트를 맞춥니다</span></li>
-        <li><i>2</i><span>곡 이름을 칩니다</span></li>
-        <li><i>3</i><span>나온 번호만큼 기체에서 넘깁니다 — <b>S12 29/113</b> 이면 S12 존의 29번째</span></li>
-      </ol>
-      <div className="help-actions"><button onClick={onTour}>화면 따라 보기</button><button className="primary" onClick={onClose} autoFocus>알겠어요</button></div>
-    </div>
-  </div>;
-}
-
-function Tour({ steps, onClose }: { steps: TourStep[]; onClose(): void }) {
-  // 10-16 «닫았다 여는 그거 자체를 못 없애? 왜 의도적으로 틈을 만드는지 · 이동된 걸로 화면 확 바뀌어도 되잖아» —
-  //   단계의 할 일(do)은 «다음» 을 누른 그 순간에 하고, 화면이 그려진 직후·칠하기 전(layout effect)에 재서 같은 장면에 띄운다.
-  //   숨기는 틈도, 움직이는 효과도 없다. 앱 쪽 «맨 위로/첫 곡으로» 스크롤 예약은 안내가 지운다(do 안에서).
-  const [index, setIndex] = useState(0);
-  const [rect, setRect] = useState<DOMRect | null>(null);
-  const step = steps[index];
-  useEffect(() => {
-    const block = (event: Event) => { if (!(event.target as Element)?.closest?.(".tour-card")) event.preventDefault(); };
-    window.addEventListener("touchmove", block, { passive: false });
-    window.addEventListener("wheel", block, { passive: false });
-    return () => { window.removeEventListener("touchmove", block); window.removeEventListener("wheel", block); };
-  }, []);
-  function go(next: number, dir: number) {
-    // 목표가 없는 단계(최근 찾기가 빈 사람 등)는 건너뛴다 — 할 일을 해 봐야 알 수 있는 것은 그린 뒤 다시 본다
-    if (next < 0 || next >= steps.length) { onClose(); return; }
-    steps[next].do?.();
-    setIndex(next);
-    setDirRef.current = dir;
-  }
-  const setDirRef = useRef(1);
-  useLayoutEffect(() => {
-    if (!step) return;
-    const el = typeof step.target === "string" ? document.querySelector(step.target) : step.target();
-    if (!el) { go(index + setDirRef.current, setDirRef.current); return; }
-    const r = el.getBoundingClientRect();
-    const headBottom = Math.max(0, ...[".hero", ".zone-head", ".detail-head"].map((sel) => document.querySelector(sel)?.getBoundingClientRect().bottom ?? 0));
-    if (r.top < headBottom || r.bottom > window.innerHeight - 200) {
-      window.scrollTo({ top: Math.max(0, window.scrollY + r.top - headBottom - 12), behavior: "instant" });
-    }
-    setRect(el.getBoundingClientRect());
-  }, [index]);
-  if (!step || !rect) return null;
-  const last = index === steps.length - 1;
-  const pad = 6;
-  // 카드 높이 ≈ 150px(제목 + 두 줄 + 단추) — 밑에 그만큼 + 여유가 있으면 밑에, 아니면 위에(아래 끝을 대상 위에 맞춘다)
-  const below = rect.bottom + 190 < window.innerHeight;
-  // 11-14 시안 B — 꼬리가 가리키는 곳을 찌른다: 카드를 대상 가운데 쪽으로 끌어오고, 꼬리는 대상 가운데 x 에 둔다
-  const cardW = Math.min(420, window.innerWidth - 32);
-  const centre = rect.left + rect.width / 2;
-  const left = Math.min(Math.max(16, centre - cardW / 2), window.innerWidth - 16 - cardW);
-  const tailX = Math.min(Math.max(22, centre - left), cardW - 22);
-  return <div className="tour" role="dialog" aria-label="사용 안내">
-    <div className="tour-spot" style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }} />
-    <div className={`tour-card ${below ? "tail-up" : "tail-down"}`} style={{ left, width: cardW, ...(below ? { top: rect.bottom + pad + 12 } : { bottom: window.innerHeight - (rect.top - pad - 12) }), ["--tail-x" as string]: `${tailX}px` }}>
-      <b>{step.title}</b>
-      <p>{step.body}</p>
-      <div className="tour-actions">
-        <div className="tour-dots" aria-label={`${index + 1}번째 / 모두 ${steps.length}`}>{steps.map((_, i) => <i key={i} className={i === index ? "on" : ""} />)}</div>
-        <button className="link" onClick={onClose}>닫기</button>
-        <button className="primary" onClick={() => (last ? onClose() : go(index + 1, 1))}>{last ? "끝" : "다음"}</button>
-      </div>
+  const date = contract.dataDate ? contract.dataDate.replace(/-/g, ".") : "";
+  return <div className="info-backdrop" onClick={onClose}>
+    <div className="info-sheet" role="dialog" aria-modal="true" aria-label="자료 정보" onClick={(event) => event.stopPropagation()}>
+      <h2>자료 정보</h2>
+      <dl>
+        <dt>기준일</dt><dd>{contract.game.contentThrough}{date ? ` · ${date} 기준` : ""}</dd>
+        <dt>데이터 출처</dt><dd>{contract.game.contentThrough} 오락실 설치본의 존별 곡 순서 — 방송 영상 프레임 판독과 오락실 직접 확인으로 정리했습니다.</dd>
+        <dt>정확도</dt><dd>일부 위치는 확인한 두 지점 사이를 순서 규칙으로 메운 추정입니다. 화면에 «추정 위치» 배지가 붙습니다.</dd>
+        <dt>저장</dt><dd>하트·크레딧·최근 찾기·테마는 이 기기에만 저장됩니다. 서버·로그인·계정이 없습니다.</dd>
+        <dt>저작권</dt><dd>곡 제목·작곡가 등 게임 콘텐츠의 저작권은 원 저작권자(안다미로)에게 있습니다.</dd>
+      </dl>
+      <div className="info-actions"><button className="primary" onClick={onClose} autoFocus>닫기</button></div>
     </div>
   </div>;
 }

@@ -44,9 +44,29 @@ check("recent list has a back button left of clear and no English label", appSou
 check("normal credit draws only four heart slots", appSource.includes("Array.from({ length: max }") && !appSource.includes("length: MODE_MAX.premium }"));  // 11-14 주인
 // 11-14 주인 «ctrl K는 왜 있는거지» → «추천대로 해» — 딱지 없음 · PC 는 열자마자 검색 칸 초점 · 아무 데서나 치면 검색 칸으로
 check("no shortcut chip; typing anywhere goes to search", !appSource.includes("<kbd>") && appSource.includes('matchMedia("(hover: hover) and (pointer: fine)")') && appSource.includes("event.key.length === 1") && appSource.includes('event.key === "Process"'));
-// 11-14 주인 «그렇게 해»(물방울 알약) · «추천대로 해»(«?» 한 장 먼저 · 걸음 여섯 · 점 진행)
+// 11-14 주인 «그렇게 해»(물방울 알약)
 check("two-value switches are the drop pill", appSource.includes("function DropToggle") && !appSource.includes('className={`duo '));
-check("help opens a one-page summary before the walk-through", appSource.includes("<HelpSheet") && appSource.includes("화면 따라 보기") && appSource.includes("tour-dots") && !appSource.includes("{index + 1} / {steps.length}"));
+// 2026-12-28 — «?» 도움말·화면 따라보기는 뻤다. 꼭 필요한 자료 정보(출처·기준일·정확도·저장·저작권)는 하단 «정보» 링크(InfoSheet)로 옮겼다.
+check("topbar has no ? help button or walkthrough; quiet info link keeps source, date, disclaimer",
+  !appSource.includes("help-button") && !appSource.includes("<HelpSheet") && !appSource.includes("화면 따라 보기") && !appSource.includes("tour-dots") && !appSource.includes("function Tour(")
+  && appSource.includes("<InfoSheet") && appSource.includes('className="info-sheet"') && appSource.includes("contract.dataDate")
+  && appSource.includes("데이터 출처") && appSource.includes("추정입니다") && appSource.includes("저작권")
+  && appSource.includes(">정보</button>") && appSource.includes(">관리</button>"));
+// 2026-12-28 — 홈 제목·기준일은 홈에서만, 다른 화면(상세·채널·검색 결과·최근 찾기)은 상단 ⌂ 홈 버튼으로 1탭 복귀. P 로고 클릭은 그대로.
+check("home shows the Korean title and data date; other views show a ⌂ 홈 button beside the P logo",
+  appSource.includes('const homeView = !selectedTitle && !query.trim() && tab !== "recent" && !(tab === "zones" && zone);')
+  && appSource.includes("<strong>펌프 존 위치 찾기</strong>")
+  && !appSource.includes("<strong>ZONE FINDER</strong>")
+  && appSource.includes('{!homeView && <button className="home-button" onClick={goHome} aria-label="홈으로"><Icon name="home" /><span>홈</span></button>}')
+  && appSource.includes('<button className="brand" onClick={goHome}'));
+// 2026-12-28 — 싱글 난이도존 홈 타일은 S1~2 묶음 + S3~S24 + S25 OVER = 24칸(6×4). 실제 위치 계산은 S1·S2 그대로, 존 화면 상단 S1 / S2 전환.
+check("single difficulty tiles merge only S1~2 for a 6×4 home grid and keep exact S1/S2 channel data",
+  appSource.includes('singleItems.push({ key: "S1~2", label: "S1~2", count })')
+  && appSource.includes('? setZone({ kind: "level", key: "S1", label: "S1~2", pair: ["S1", "S2"] })')
+  && appSource.includes('className="zone-pair" role="group" aria-label="S1 / S2 전환"')
+  && appSource.includes('inlineOver={key === side && side === "single"}')
+  && appSource.includes('(inlineOver ? "long-inline" : "span2")')
+  && stylesSource.includes(".zone-grid.names button.long-inline strong") && stylesSource.includes(".zone-pair button.active"));
 // 10-16 «위치 근거는 유저들한테 중요하지 않아 빼» — 근거는 자료에만 남고 곡 화면에는 안 나온다.
 check("song details hide the evidence panel", !appSource.includes("<EvidencePanel") && !appSource.includes("확인 정도"));
 const s17 = contract.finder.levelSongs.S17;
@@ -244,7 +264,7 @@ check("play-done deducts with spend(), resets the credit at zero, returns to res
   && appSource.includes('className="play-done-button"') && appSource.includes('onPlayDone={completePlay}')
   && !appSource.includes("hearts - playCost") && !appSource.includes("PLAY_COST") && !appSource.includes("ARCADE_COST")
   && stylesSource.includes(".play-toast") && stylesSource.includes(".play-done-button"));
-check("service worker version bumped for eject", swSource.includes('const SW_VERSION = "2026-12-28-eject";'));
+check("service worker version bumped for home button", swSource.includes('const SW_VERSION = "2026-12-28-homebtn";'));
 // 라이트 모드 홈 바탕 — 다크 body::before 처럼 좌우 위쪽 민트·틸 방사형 빛 + 48px 어두운 틴트 격자. 카드 안 대비는 그대로.
 const lightBg = stylesSource.match(/:root\[data-theme="light"\] body::before[\s\S]*?\n\}/)?.[0] ?? "";
 check("light theme adds mint/teal radial glow and a subtle 48px dark-tint grid behind opaque cards",
@@ -266,6 +286,9 @@ check("RULE_ROUTER.md routes to canonical sources in one page (<=50 lines, no pr
   && ruleRouter.includes("scripts/sync-site-data.mjs") && ruleRouter.includes("public/data/current.json")
   && ruleRouter.includes("public/sw.js") && ruleRouter.includes("SW_VERSION") && ruleRouter.includes("scripts/test-site.mjs")
   && !/예인|김용섭|pump-next-plan|https?:\/\//.test(ruleRouter));
+check("RULE_ROUTER points to khal1234/naru PROJECT_MAP.md right under the title",
+  ruleLines >= 3 && ruleRouter.split("\n")[0].startsWith("# RULE ROUTER")
+  && ruleRouter.includes("> 저장소 간 정본 위치·공용 규칙·UI 검사기·재사용 자산은 먼저 khal1234/naru의 PROJECT_MAP.md를 확인한다."));
 
 await import("../public/data/nav_search.js");
 const search = globalThis.NAV_SEARCH;

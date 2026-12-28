@@ -100,6 +100,8 @@ export interface ZoneSelection {
   kind: "level" | "series" | "channel" | "category";
   key: string;
   label: string;
+  // 홈에서 타일만 묶은 난이도존(예: S1~2) — key 는 지금 보고 있는 실제 채널(S1 또는 S2)이고 pair 로 전환한다.
+  pair?: string[];
 }
 
 export interface AddSongOperation {
