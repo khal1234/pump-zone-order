@@ -1,4 +1,4 @@
-// 공용 곡명 검색 모듈 — 존 파인더 화면이 쓰는 곡명 검색 규칙.
+// 공통 곡명 검색 — 「담에 할 것」과 공개 존 파인더가 같은 규칙을 쓴다.
 (function (root, factory) {
   var api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;

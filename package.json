@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/check-public-data.mjs && tsc -b && vite build && node scripts/seal-offline.mjs",
     "preview": "vite preview",
-    "test": "node scripts/test-site.mjs && node scripts/test-feedback-api.mjs && node scripts/test-ai-pipeline.mjs",
-    "check": "npm run test && npm run build"
+    "test": "node scripts/test-site.mjs && node scripts/test-feedback-api.mjs && node scripts/test-ai-pipeline.mjs && node scripts/test-freshness45.mjs && node scripts/test-official49.mjs && node scripts/test-public-boundary55.mjs && node scripts/test-public-overrides56.mjs",
+    "test:ux": "python -B scripts/test-mobile-ux55.py",
+    "check": "npm run test && npm run build && npm run test:ux"
   },
   "dependencies": {
     "@vercel/blob": "^2.8.0",

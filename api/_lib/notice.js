@@ -97,7 +97,7 @@ function normalizeCategory(raw) {
   if (value.includes("WORLD")) return "WORLD MUSIC";
   if (value.includes("J-MUSIC") || value.includes("JMUSIC")) return "J-MUSIC";
   if (value.includes("XROSS")) return "XROSS";
-  if (value.includes("R!SE") || value.includes("RISE")) return "R!SE Vol.1";
+  if (value.includes("R!SE") || value.includes("RISE")) return "RISE VOL.1";
   return String(raw || "").trim();
 }
 
@@ -210,13 +210,12 @@ export function buildNoticePatch(parsed, effectiveContract) {
 
   for (const riseTitle of parsed.riseArcadeSongs || []) {
     if (!riseTitle) continue;
-    const alreadyInRise = Boolean(navCats[riseTitle]?.some((row) => row.tile === "R!SE Vol.1"));
+    const alreadyInRise = Boolean(navCats[riseTitle]?.some((row) => /^R[!I]SE VOL\.1$/i.test(row.tile)) || effectiveContract.finder?.pendingNoticePositions?.[riseTitle]?.steamLink);
     if (alreadyInRise) continue;
     operations.push({
       op: "add_song",
       title: riseTitle,
-      category: "R!SE Vol.1",
-      seriesZone: "PHOENIX 2",
+      category: "RISE VOL.1",
       premiumOnly: false,
       steamLink: true,
       charts: [],
@@ -225,8 +224,8 @@ export function buildNoticePatch(parsed, effectiveContract) {
   }
 
   if (!operations.length) return null;
-  const newCount = operations.filter((op) => op.category !== "R!SE Vol.1").length;
-  const riseCount = operations.filter((op) => op.category === "R!SE Vol.1").length;
+  const newCount = operations.filter((op) => op.category !== "RISE VOL.1").length;
+  const riseCount = operations.filter((op) => op.category === "RISE VOL.1").length;
   const summaryParts = [];
   if (newCount) summaryParts.push(`신곡 ${newCount}곡`);
   if (riseCount) summaryParts.push(`R!SE Vol.1 ${riseCount}곡`);
@@ -235,7 +234,7 @@ export function buildNoticePatch(parsed, effectiveContract) {
     source: "notice_cron",
     noticeWrId: parsed.wrId != null ? String(parsed.wrId) : undefined,
     confidence: 0.9,
-    summary: `[공지 wr_id=${parsed.wrId ?? "?"}] ${parsed.title || "업데이트"} — ${summaryParts.join(" · ")} 선제 등록(추정 위치)`,
+    summary: `[공지 wr_id=${parsed.wrId ?? "?"}] ${parsed.title || "업데이트"} — ${summaryParts.join(" · ")} 선제 등록(순번 확인 대기)`,
     operations,
   };
 }
@@ -310,7 +309,7 @@ export async function runNoticeWatch({
       const lines = patch.operations.map((op) => `- ${op.title}${op.category ? ` [${op.category}]` : ""}${op.premiumOnly ? " (프리미엄 전용)" : ""}`).slice(0, 15);
       await sendDiscordNotification({
         username: "존 파인더 공지 감시",
-        content: `🆕 **${parsed.title}** 감지 · **${patch.operations.length}건** 선제 반영(추정 위치)\n${lines.join("\n")}\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
+        content: `🆕 **${parsed.title}** 감지 · **${patch.operations.length}건** 선제 등록(순번 확인 대기)\n${lines.join("\n")}\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
         fetchImpl,
       });
     }

@@ -31,23 +31,52 @@ export async function loadOverrides({ blobClient = defaultBlobClient() } = {}) {
   };
 }
 
+const boundedText = value => typeof value === "string" && value.length > 0 && value.length <= 200;
+const textArray = value => Array.isArray(value) && value.length <= 100 && value.every(boundedText);
+const position = value => Number.isSafeInteger(value) && value > 0;
+const boolean = value => typeof value === "boolean";
+const certainty = value => value === "confirmed" || value === "estimated";
+const timestamp = value => typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value));
+const addFields = { title:boundedText,artist:boundedText,bpm:boundedText,category:boundedText,seriesZone:boundedText,
+  premiumOnly:boolean,steamLink:boolean,charts:textArray,certainty };
+const repositionFields = { title:boundedText,zoneKind:value=>["series","level","category"].includes(value),zoneKey:boundedText,
+  filter:value=>["all","normal","nofull","nofullremix","onlyshort"].includes(value),previousPosition:position,
+  confirmedPosition:position,confirmedTotal:position,leftNeighbors:textArray,rightNeighbors:textArray,certainty };
+
+function publicOperation(operation) {
+  if (!operation || typeof operation !== "object") return null;
+  const fields=operation.op==="add_song"?addFields:operation.op==="reposition"?repositionFields:null;
+  if (!fields) return null;
+  const projected={op:operation.op};
+  for(const [key,check] of Object.entries(fields)) if(check(operation[key])) projected[key]=operation[key];
+  if(!projected.title) return null;
+  if(projected.op==="reposition"&&(!projected.zoneKind||!projected.zoneKey||!projected.filter||!projected.confirmedPosition)) return null;
+  return projected;
+}
+
+function publicPatch(patch) {
+  if (!patch || patch.status!=="active" || typeof patch.id!=="string" || !/^[a-zA-Z0-9._:-]{1,100}$/.test(patch.id) ||
+      !["anchor_reposition","notice_new_songs"].includes(patch.kind) ||
+      !["photo_ai","notice_cron","admin_approved"].includes(patch.source) || !timestamp(patch.createdAt))return null;
+  const operations=(Array.isArray(patch.operations)?patch.operations:[]).map(publicOperation).filter(Boolean);
+  if(!operations.length)return null;
+  const additions=operations.filter(operation=>operation.op==="add_song").length;
+  const moves=operations.length-additions;
+  const singleMove=moves===1?operations.find(operation=>operation.op==="reposition"):null;
+  // The stored free-form summary is an admin/AI note. Generate a short public
+  // summary only from verified operation kinds; never copy that raw note.
+  return {id:patch.id,kind:patch.kind,source:patch.source,status:"active",createdAt:patch.createdAt,
+    ...(typeof patch.confidence==="number"&&Number.isFinite(patch.confidence)&&patch.confidence>=0&&patch.confidence<=1?{confidence:patch.confidence}:{}),
+    summary:[additions?`신곡 확인 ${additions}곡`:null,singleMove?`위치 보정 ${singleMove.title} · ${singleMove.zoneKey} ${singleMove.confirmedPosition}번`:moves?`위치 보정 ${moves}건`:null].filter(Boolean).join(" · "),
+    ...(typeof patch.noticeWrId==="string"&&/^\d{1,20}$/.test(patch.noticeWrId)?{noticeWrId:patch.noticeWrId}:{}),operations};
+}
+
 export function sanitizePublicOverrides(doc) {
   const patches = (Array.isArray(doc?.patches) ? doc.patches : [])
-    .filter((patch) => patch && patch.status === "active")
-    .map((patch) => ({
-      id: patch.id,
-      kind: patch.kind,
-      source: patch.source,
-      status: patch.status,
-      createdAt: patch.createdAt,
-      confidence: patch.confidence,
-      summary: patch.summary,
-      noticeWrId: patch.noticeWrId,
-      operations: patch.operations,
-    }));
+    .map(publicPatch).filter(Boolean);
   return {
     schemaVersion: 1,
-    updatedAt: doc?.updatedAt || null,
+    updatedAt: timestamp(doc?.updatedAt)?doc.updatedAt:null,
     patches,
   };
 }

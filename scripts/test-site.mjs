@@ -86,13 +86,22 @@ check("premium-only song cannot leak through static categories", appSource.inclu
 check("NEW TUNES mirrors latest series", contract.finder.categoryMirrors?.["NEW TUNES"] === "PHOENIX 2" && appSource.includes("finder.categoryMirrors"));
 const p2 = contract.finder.seriesSongs["PHOENIX 2"];
 const expectedP2 = (filter) => p2.filter((entry) => entry.f[filter]).map((entry) => `${entry.f[filter]}:${entry.t}`);
-// 2026-11-24 닉2 3차 신곡 11곡(42) · 2026-12-22 오락실 사진: 스팀 연동 4곡 제외 → 노말 33 · 프리미엄 42
-check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 33 && expectedP2("normal").at(-1) === "33:슈퍼☆하라구로☆팝");
-check("NEW TUNES premium equals PHOENIX 2 premium", expectedP2("all").length === 42 && expectedP2("all").at(-1) === "42:슈퍼☆하라구로☆팝");
+// 2026-12-24 version 1.04.0: the 48-entry series excludes four RISE-linked songs.
+check("NEW TUNES normal equals PHOENIX 2 normal", expectedP2("normal").length === 41 && expectedP2("normal").at(-1) === "41:시노노메");
+check("NEW TUNES premium equals PHOENIX 2 premium", expectedP2("all").length === 48 && expectedP2("all").at(-1) === "48:온슬롯");
+check("S17 photographed normal anchor matches refreshed data", contract.navIndex.levels["아클루오이아스|S17"]?.normal === 159 && contract.navIndex.levelTotals.S17?.normal === 185);
+const riseLinked = ["무제", "타임 원더러", "화이트메어", "이글 스트라이크"];
+check("RISE linked charts remain registered without ordinary level fallback", riseLinked.every(t => contract.navIndex.chartsOf[t]?.length && !contract.navIndex.series[t] &&
+  !Object.keys(contract.navIndex.levels).some(k => k.startsWith(t+"|")) && !Object.values(contract.finder.levelSongs).some(rows => rows.some(row => row.t===t))));
+check("premium cabinet photo anchors reconcile exactly", contract.navIndex.levels["요그 소토스|S17"]?.all===60 &&
+  contract.navIndex.levelTotals.S17.all===187 && contract.navIndex.levels["진공|S19"]?.all===79 && contract.navIndex.levelTotals.S19.all===155);
+check("genuine premium charts remain registered", contract.navIndex.levels["온슬롯|S17"]?.all>0 &&
+  contract.navIndex.levels["피살리스|S19"]?.all>0 && contract.navIndex.levels["콰투오룩스|S19"]?.all>0);
+check("Imagination full registered chart set preserved", contract.navIndex.chartsOf["이미지네이션"].join(",")==="S12,S15,S18,S19,D17,D21");
 check("locationsFor applies heart filter to static categories", appSource.includes("const filtered = categoryEntries(contract, category.tile, filter)") && appSource.includes("position: hit.position, total: hit.total"));
 // 공개 안전 메타 확장: estimated · chartMeta · 최단 이동 배지 (3D 뷰어 링크 제거)
 check("public estimated positions present and clean",
-  Array.isArray(contract.finder.estimated?.series) && contract.finder.estimated.series.length > 0
+  Array.isArray(contract.finder.estimated?.series) && contract.finder.estimated.series.length === 0
   && typeof contract.finder.estimated?.levels === "object" && Object.keys(contract.finder.estimated.levels).length > 0);
 const metaEntries = Object.values(contract.finder.chartMeta ?? {}).flatMap((songMeta) => Object.values(songMeta));
 check("public chartMeta has const5key, twistTags, and twistSec",
@@ -112,12 +121,12 @@ check("public chartMeta carries curated 5key trait tags",
   && metaEntries.every((m) => (m.tags ?? []).every((tag) => tag !== "틀기" && tag !== "체중이동")));
 // 첫 틀기 시각(twistSec)은 대부분 0:06~0:08 이라 실전 변별력이 없어 칩에서 뺐다.
 // 칩에는 모양 태그 + 성향 태그를 최대 3개만 보여 준다.
-check("chart pills show trait tags and hide the first-twist time",
+check("combined chart cards show trait tags and hide the first-twist time",
   typesSource.includes("tags?: string[]")
-  && appSource.includes("meta?.tags") && appSource.includes("chipTags") && appSource.includes('className="tw-tag"')
+  && appSource.includes("meta?.tags") && appSource.includes("allTags") && appSource.includes('className="chart-tags36"')
   && !appSource.includes("tw-sec") && !appSource.includes("formatTwistSec") && !appSource.includes("TWIST_SEC"));
-check("UI renders move badges and estimated badges without 3D viewer deeplinks",
-  appSource.includes("function ringMove") && appSource.includes("추정 위치")
+check("standalone finder keeps absolute location and estimated badges without redundant distance",
+  appSource.includes("function ringMove") && !appSource.includes("ringMove(1,") && !appSource.includes("move-badge") && appSource.includes("추정 위치")
   && !appSource.includes("viewerDeepLink") && !appSource.includes("stage.html") && !appSource.includes('className="p3d"'));
 check("sparse category positions stay absolute", appSource.includes("function categoryEntries") && appSource.includes("position: category.pos") && appSource.includes("곳 확인 · 전체"));
 check("difficulty browser uses physical folded channels", appSource.includes('finder.subs["DIFFICULTY ZONE SINGLE"]') && appSource.includes("function levelLabel") && appSource.includes("seenLevelChannels"));
@@ -136,7 +145,8 @@ check("search results start without a count header", !appSource.includes("곡을
 check("basic mode lists 33 official songs", contract.finder.modeSongs?.["베이직 모드"]?.length === 33 && contract.finder.modeSongs["베이직 모드"][0] === "고민중독" && contract.finder.modeSongs["베이직 모드"].every((title) => titles0.has(title)));
 check("online matching lists 16 level bands without songs", contract.finder.modeRows?.["온라인 매칭"]?.length === 16 && contract.finder.modeRows["온라인 매칭"][15] === "더블 27 OVER");
 check("leaving song detail clears shared URL state", appSource.includes('url.searchParams.delete("song")') && appSource.includes('if (next !== "search") clearSongFromUrl()'));
-check("browser back restores search state", appSource.includes('history.pushState(null, "", `?song=${encodeURIComponent(title)}`)') && appSource.includes('window.addEventListener("popstate", restoreUrlState)'));
+check("browser back restores search state", appSource.includes('history.pushState({ songZone: fromZone ? zone : null, returnZone: true }, "", `?song=${encodeURIComponent(title)}`)') && appSource.includes('window.addEventListener("popstate", restoreUrlState)'));
+check("explicit detail search synchronously commits and focuses the editable field", appSource.includes("flushSync(() => setOverlayQuery(initial))") && appSource.includes('.detail-search-sheet input")?.focus({ preventScroll: true })'));
 check("suggestions are described as private", feedbackSource.includes("건의 내용은 공개되지 않습니다") && feedbackSource.includes("관리자만 확인"));
 check("short suggestions can be submitted immediately", feedbackSource.includes("짧게 적어도 됩니다") && !feedbackSource.includes("minLength={10}") && !feedbackSource.includes("openedAt"));
 check("admin retries eventually consistent suggestion list", feedbackSource.includes("attempt < 3") && feedbackSource.includes("새 건의 반영을 확인하고 있습니다"));
@@ -187,10 +197,10 @@ check("co-op uses the CO-OP channel list and never invents C-zone positions",
   && contract.finder.coopSongs.find((c) => c.t === "8 6")?.n === 106
   && contract.navIndex.chartsOf["8 6"].includes("C2")
   && !Object.keys(contract.navIndex.levels).some((key) => /\|C\d/.test(key))
-  && appSource.includes("function coopFor") && appSource.includes('{ label: "코옵"') && appSource.includes("위치 미집계")
+  && appSource.includes("function coopFor") && appSource.includes('{ label: "CO-OP"') && appSource.includes("위치 미집계")
   && appSource.includes("coopSongs") && appSource.includes("peopleSrc !== undefined"));
 check("co-op chips are amber in both themes and detail level rows are a compact 2-col grid",
-  stylesSource.includes("--coop:") && stylesSource.includes('data-mode="C"') && !stylesSource.includes(".chart-pill.coop")
+  stylesSource.includes("--coop:") && stylesSource.includes('data-mode="C"') && stylesSource.includes('chart-card36[data-mode="C"]')
   && stylesSource.includes(".route-options.level-grid") && stylesSource.includes("repeat(2, minmax(0, 1fr))")
   && appSource.includes("level-grid") && appSource.includes("detail-credit-chip"));
 
@@ -228,15 +238,15 @@ const ejectFn = chanNeedLiteral && ejectBody ? new Function("zone", "remaining",
 const chan = (kind, key) => ({ kind, key });
 const ejectCases = [
   [chan("channel", "풀송"), 2, true, "channel"], [chan("channel", "풀송"), 3, true, "channel"], [chan("channel", "풀송"), 4, true, null],
-  [chan("channel", "리믹스"), 1, true, "channel"], [chan("channel", "리믹스"), 2, true, "channel"], [chan("channel", "리믹스"), 3, true, null],
+  [chan("channel", "리믹스"), 1, true, "shortcut"], [chan("channel", "리믹스"), 2, true, "channel"], [chan("channel", "리믹스"), 3, true, null],
   [chan("channel", "숏컷"), 1, true, null], [chan("channel", "숏컷"), 0, true, null],
   [chan("level", "S20"), 1, true, "shortcut"], [chan("series", "XX"), 1, true, "shortcut"], [chan("category", "K-POP"), 1, true, "shortcut"],
-  [chan("level", "S20"), 2, true, null], [null, 1, true, null],
+  [chan("level", "S20"), 2, true, null], [null, 1, true, "shortcut"], [null, 1, false, "shortcut"],
   [chan("channel", "풀송"), 2, false, null], [chan("channel", "풀송"), 0, true, null],
 ];
 const chanNeedObj = chanNeedLiteral ? JSON.parse(chanNeedLiteral) : {};
 const costOfObj = costOfLiteral ? JSON.parse(costOfLiteral) : {};
-check("nav_cost eject() invariants: FULL SONG/REMIX eject below CHAN_NEED · one heart outside SHORT CUT ejects · results and reset stay",
+check("nav_cost eject() invariants: FULL SONG/REMIX eject below CHAN_NEED · one heart forces SHORT CUT even outside a zone · reset stays",
   !!ejectFn && ejectCases.every(([zone, remaining, returnZone, expected]) => ejectFn(zone, remaining, returnZone) === expected)
   && Object.keys(chanNeedObj).sort().join(",") === [...new Set(channelKinds)].sort().join(",")
   && chanNeedObj["숏컷"] === costOfObj["숏컷"] && chanNeedObj["리믹스"] === costOfObj["리믹스"] && chanNeedObj["풀송"] === costOfObj["풀송"]);
@@ -264,7 +274,7 @@ check("play-done deducts with spend(), resets the credit at zero, returns to res
   && appSource.includes('className="play-done-button"') && appSource.includes('onPlayDone={completePlay}')
   && !appSource.includes("hearts - playCost") && !appSource.includes("PLAY_COST") && !appSource.includes("ARCADE_COST")
   && stylesSource.includes(".play-toast") && stylesSource.includes(".play-done-button"));
-check("service worker version bumped for recent strip on top", swSource.includes('const SW_VERSION = "2026-12-28-recent-top";'));
+check("service worker separates sealed builds and preserves the previous shell on partial update", swSource.includes('const SW_VERSION = "2026-12-29-verified-pair";') && swSource.includes('required33?.["/index.html"]') && swSource.includes("offline manifest absent") && swSource.includes("contractCacheFirst(request, url.pathname)") && swSource.includes("return verifiedPrevious;"));
 // 2026-12-28 «최근 찾기» 검색창 바로 아래 한 줄(라벨 + 칩 가로 스크롤, 스크롤바 숨김) · 난이도존 위 · 기록 0개면 숨김.
 const landingAt = appSource.indexOf("<SearchLanding onChoose={chooseTitle}");
 check("recent strip sits right above the zone browser in one scrollable row",

@@ -64,6 +64,8 @@ export interface FinderData {
   chartsOf?: Record<string, string[]>;
   estimated?: EstimatedPositions;
   chartMeta?: Record<string, Record<string, ChartMetaEntry>>;
+  pendingNoticePositions?: Record<string, { category: string; premiumOnly: boolean; steamLink: boolean }>;
+  pendingLevelPositions?: Record<string, { titles: string[]; additions: string[]; previousPositions?: Record<string, PositionSet>; previousTotals?: PositionSet; previousEstimated?: string[]; estimatedFilters?: string[] }>;
 }
 
 export interface PublicContract {

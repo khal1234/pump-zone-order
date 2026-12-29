@@ -73,12 +73,13 @@ function renumberLevelList(list, totalsOut) {
   }
 }
 
-function applyAddSong(contract, op) {
+function applyAddSong(contract, op, fromNotice) {
   const title = String(op.title || "").trim();
   if (!title) return false;
   const est = ensureEstimated(contract);
   const nav = contract.navIndex;
   const finder = contract.finder;
+  const alreadyIndexed = Boolean(nav.series[title]);
   const seriesZone = op.seriesZone || "PHOENIX 2";
   const premiumOnly = Boolean(op.premiumOnly);
   const isConfirmed = op.certainty === "confirmed";
@@ -88,6 +89,23 @@ function applyAddSong(contract, op) {
   const existingSong = contract.songs.find((song) => song.title === title);
   if (!existingSong) {
     contract.songs.push({ id: `live:${op.id || title}`, title });
+  }
+
+  // The notice confirms catalog membership, not a cabinet sort position.
+  // A base contract that has absorbed the song already supplies its located charts.
+  const steamLink = Boolean(op.steamLink) || /^R[!I]SE VOL\.1$/i.test(category);
+  if (fromNotice || steamLink) {
+    const normalizedCategory = steamLink ? "RISE VOL.1" : category;
+    const hasCategory = !normalizedCategory || nav.cats[title]?.some(row => row.tile === normalizedCategory);
+    const absorbed = steamLink ? Boolean(hasCategory) : alreadyIndexed && Boolean(hasCategory);
+    if (!absorbed) {
+      finder.pendingNoticePositions ??= {};
+      finder.pendingNoticePositions[title] = { category: normalizedCategory, premiumOnly, steamLink };
+    }
+    const combined = [...new Set([...(nav.chartsOf[title] ?? []), ...charts])];
+    nav.chartsOf[title] = combined;
+    if (finder.chartsOf) finder.chartsOf[title] = [...combined];
+    return true;
   }
 
   // 시리즈존 추가 (이미 있으면 중복 추가하지 않음)
@@ -144,7 +162,7 @@ function applyAddSong(contract, op) {
       uniquePush(existingCharts, chart);
       const isCoop = /^co-?op/i.test(chart);
       if (isCoop) {
-        if (Array.isArray(finder.coopSongs) && !finder.coopSongs.some((c) => c.t === title)) {
+        if (!alreadyIndexed && Array.isArray(finder.coopSongs) && !finder.coopSongs.some((c) => c.t === title)) {
           const nMatch = chart.match(/x(\d)/i);
           finder.coopSongs.push({ t: title, n: nMatch ? Number(nMatch[1]) : 2 });
         }
@@ -154,6 +172,7 @@ function applyAddSong(contract, op) {
       if (!Array.isArray(finder.levelSongs[channel])) continue;
       const list = finder.levelSongs[channel];
       if (list.some((e) => e.t === title)) continue;
+      if (alreadyIndexed) continue;
       const totals = finder.levelTotals[channel] || {};
       const f = { all: (totals.all || 1) + 1 };
       if (!premiumOnly) {
@@ -320,7 +339,7 @@ export function applyPatchesToContract(rawContract, patches = []) {
     let touched = false;
     for (const op of patch.operations) {
       if (op.op === "add_song") {
-        if (applyAddSong(contract, op)) touched = true;
+        if (applyAddSong(contract, op, patch.source === "notice_cron")) touched = true;
       } else if (op.op === "reposition") {
         if (applyReposition(contract, op)) touched = true;
       }

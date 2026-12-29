@@ -121,16 +121,17 @@ const noticePatch = buildNoticePatch(parsed358, baseContract);
 check("notice patch skips already-existing songs", Boolean(noticePatch) && !noticePatch.operations.some((op) => op.title === "스톰 체이서") && noticePatch.operations.some((op) => op.title === "테스트 신곡 알파"));
 
 // 2) applyPatchesToContract 적용 및 롤백 검증
-const applied = applyPatchesToContract(baseContract, [{
-  ...noticePatch,
-  id: "p-notice-test",
-  status: "active",
-  createdAt: "2026-12-23T00:00:00.000Z",
-}]);
-const eff = applied.contract;
+const testPatch = { ...noticePatch, id: "p-notice-test", status: "active", createdAt: "2026-12-23T00:00:00.000Z" };
+const pending = applyPatchesToContract(baseContract, [testPatch]).contract;
+check("notice lists new charts without inventing cabinet positions", pending.navIndex.chartsOf["테스트 신곡 알파"].includes("CO-OP(X2)") && !pending.navIndex.series["테스트 신곡 알파"] && pending.finder.pendingNoticePositions["테스트 신곡 알파"].category === "K-POP");
+check("notice preserves all existing positions and totals", JSON.stringify(pending.navIndex.levels) === JSON.stringify(baseContract.navIndex.levels) && JSON.stringify(pending.navIndex.series) === JSON.stringify(baseContract.navIndex.series) && JSON.stringify(pending.navIndex.cats) === JSON.stringify(baseContract.navIndex.cats));
+check("notice RISE is separate and premium is preserved", pending.finder.pendingNoticePositions["테스트 라이즈 곡1"].steamLink && pending.finder.pendingNoticePositions["테스트 라이즈 곡1"].category === "RISE VOL.1" && pending.finder.pendingNoticePositions["테스트 니모 프리미엄"].premiumOnly && !pending.navIndex.series["테스트 라이즈 곡1"]);
+check("rechecking the same notice is idempotent", buildNoticePatch(parsed358, pending) === null);
+// Previously accepted manual estimates remain supported for the photo-anchor workflow.
+const eff = applyPatchesToContract(baseContract, [{ ...testPatch, source: "admin_approved" }]).contract;
 check("add_song adds normal song to PHOENIX 2 normal & all", Boolean(eff.navIndex.series["테스트 신곡 알파"]?.pos.normal) && Boolean(eff.navIndex.series["테스트 신곡 알파"]?.pos.all));
 check("add_song keeps premium-only song out of normal", !eff.navIndex.series["테스트 니모 프리미엄"]?.pos.normal && Boolean(eff.navIndex.series["테스트 니모 프리미엄"]?.pos.all));
-check("add_song puts new songs into estimated list", eff.finder.estimated.series.includes("테스트 신곡 알파") && eff.finder.estimated.categories["R!SE Vol.1"].includes("테스트 라이즈 곡1"));
+check("add_song puts new songs into estimated list", eff.finder.estimated.series.includes("테스트 신곡 알파") && eff.finder.pendingNoticePositions["테스트 라이즈 곡1"].steamLink && !eff.navIndex.series["테스트 라이즈 곡1"]);
 check("add_song adds charts to folded level channels and preserves RANDOM slot", eff.finder.levelSongs.S15[0].f.all === 2 && eff.finder.levelSongs.S15.some((e) => e.t === "테스트 니모 프리미엄"));
 
 // 3) reconcilePhotoReport 검증

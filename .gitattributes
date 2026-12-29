@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.png binary
 *.jpg binary
+# Exact bytes are part of the public contract SHA-256.
+public/data/nav_search.js -text whitespace=cr-at-eol

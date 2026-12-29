@@ -832,9 +832,101 @@ button.drop[data-on="0"] span:nth-of-type(1), button.drop[data-on="1"] span:nth-
 .play-done-button:disabled { cursor: not-allowed; border-color: var(--line); background: var(--tile); opacity: .62; }
 .play-done-button:disabled .play-done-mark { background: color-mix(in srgb, var(--muted) 45%, transparent); color: var(--bg); }
 .play-done-button:disabled small { color: var(--coral); }
-.play-toast { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60; width: min(420px, calc(100% - 24px)); display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border: 1px solid color-mix(in srgb, var(--mint) 48%, var(--line)); border-radius: 16px; background: var(--surface-2); color: var(--text); box-shadow: 0 18px 50px rgba(0, 0, 0, .45); font-size: 13px; font-weight: 700; animation: play-toast-in .22s ease; }
+.play-toast { width: 100%; display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 4px 8px 4px 12px; border: 1px solid color-mix(in srgb, var(--mint) 48%, var(--line)); border-radius: 12px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 700; animation: play-toast-in .22s ease; }
 .play-toast span { flex: 1; min-width: 0; line-height: 1.35; }
-.play-toast button { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--mint); color: var(--on-mint); font-size: 12px; font-weight: 800; white-space: nowrap; cursor: pointer; }
-@keyframes play-toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+.play-toast button { flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--mint); color: var(--on-mint); font-size: 12px; font-weight: 800; white-space: nowrap; cursor: pointer; }
+@keyframes play-toast-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .play-toast { animation: none; } }
 @media (max-width: 560px) { .play-done-button { padding: 7px 10px; gap: 6px; } .play-done-button strong { font-size: 13px; } .play-done-button small { font-size: 10.5px; } }
+
+
+/* Each registered chart and its available cabinet position occupy one card. */
+.chart-groups36{margin:8px 0}
+.chart-groups36 .chart-group36{padding:6px 9px}
+.chart-groups36 .chart-group36 h3{font-size:13px;margin:0 0 6px}
+.chart-groups36 .chart-grid36{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.chart-groups36 .chart-card36{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;min-width:0;min-height:44px;padding:7px 8px;gap:3px 5px;border:1px solid var(--line);background:var(--tile);border-radius:10px;color:var(--text);text-align:left}
+.chart-groups36 button.chart-card36:hover{border-color:var(--mint)}
+.chart-groups36 .chart-card36.requested-chart36{border-color:var(--mint);background:var(--mint-soft)}
+.chart-groups36 .chart-card36[data-mode="S"] .chart-level36{color:var(--coral)}
+.chart-groups36 .chart-card36[data-mode="D"] .chart-level36{color:var(--mint)}
+.chart-groups36 .chart-card36[data-mode="C"] .chart-level36{color:var(--coop)}
+.chart-groups36 .chart-level36{display:flex;flex-wrap:wrap;gap:2px 5px;align-items:baseline;font-size:14px;line-height:1.2;white-space:normal}
+.chart-groups36 .chart-level36 .c5k{font-size:12px;color:var(--muted);font-weight:650}
+.chart-groups36 .chart-fold36{font-size:10px;color:var(--muted)}
+.chart-groups36 .chart-pos36{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
+.chart-groups36 .chart-pos36 b{font-size:18px;line-height:1.1;color:var(--text)}
+.chart-groups36 .chart-missing36{font-size:11px;line-height:1.3;color:var(--muted)}
+.chart-groups36 .chart-tags36{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 6px;min-width:0}
+.chart-groups36 .chart-tags36 small{font-size:11.5px;line-height:1.35;color:var(--gold);overflow-wrap:anywhere;white-space:normal}
+.chart-groups36 .chart-card36>.est-badge{grid-column:1/-1;justify-self:start;font-size:10.5px}
+.chart-groups36 .chart-unlocated36{border-style:dashed}
+@media(max-width:360px){
+ .chart-groups36 .chart-group36{padding:5px 6px}
+ .chart-groups36 .chart-card36{padding:6px 5px;gap:2px 4px}
+ .chart-groups36 .chart-grid36{gap:4px}
+}
+
+.detail-search{width:44px;height:44px}
+.credit-control .mode-control.single{position:relative}
+.credit-lock-state{position:absolute;z-index:3;top:-3px;right:-2px;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:1px 3px;font-size:11px;line-height:1.2}
+.credit-control .heart-count{min-height:44px;min-width:32px}
+@media(max-width:400px){
+ .credit-control .mode-control.single button.drop{width:124px;height:44px}
+ .credit-control .mode-control button.drop span{font-size:13px;padding-inline:2px}
+ .credit-control .heart-control{padding-inline:5px;gap:2px 3px}
+ .credit-control .heart-buttons{gap:2px}
+ .credit-control .heart-buttons button{min-width:24px}
+}
+@media(max-width:359px){
+ .credit-control[data-mode="premium"]{grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ .credit-control[data-mode="premium"] .heart-control{display:contents}
+ .credit-control[data-mode="premium"] .heart-buttons{grid-area:2/1/3/3;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-items:center}
+ .credit-control[data-mode="premium"] .heart-buttons button{max-width:none;min-height:44px;border-radius:9px;background:var(--tile)}
+ .credit-control[data-mode="premium"] .heart-count{grid-area:1/2/2/3;min-width:44px}
+}
+.detail-search svg{width:19px;height:19px}
+.detail-search-sheet{width:min(calc(100% - 16px),560px);max-height:calc(100% - 16px);margin:8px auto auto;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--text);overflow:auto}
+.detail-search-sheet::backdrop{background:rgba(0,0,0,.55)}
+.detail-search-sheet header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.detail-search-sheet header h2{font-size:18px;margin:0}
+.detail-search-sheet header button{width:44px;height:44px}
+.detail-search-sheet .search-box{min-height:44px;margin-bottom:8px}
+.detail-search-sheet .detail-search-results{padding-bottom:8px}
+.detail-search-recents{display:grid;gap:5px}
+.detail-search-recents button{min-height:44px;text-align:left;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--tile);color:var(--text)}
+
+.shortcut-only .zone-head { justify-content: flex-start; }
+.shortcut-only .zone-title { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shortcut-only .zone-title span { color: var(--muted); font-size: 13px; }
+.shortcut-only .zone-song-list button { min-height: 44px; grid-template-columns: 30px 1fr; }
+.shortcut-only .zone-song-list button span { white-space: normal; overflow-wrap: anywhere; }
+.shortcut-only .zone-song-list button:disabled { color: var(--muted); cursor: default; }
+.shortcut-choice { display: grid; gap: 8px; padding: 10px 0; }
+.shortcut-choice .play-done-button { margin: 0; min-height: 44px; }
+
+.previous-level58{font-size:11px;color:var(--muted);line-height:1.2;white-space:normal}
+.zone-grid.wide button:disabled{cursor:default;background:transparent;border-style:dashed;color:var(--muted)}
+.zone-grid.wide button:disabled strong{display:block;flex:1 1 0;min-width:0;width:100%;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.15;font-size:11px;text-align:center;transform:none!important}
+
+/* Recent searches use the same readable weight and tap height as adjacent controls. */
+.recent-chips button { height: 44px; line-height: normal; font-size: 13px; font-weight: 700; color: var(--text); }
+.chart-channel60 { font-size: 12px; font-weight: 700; color: var(--text); }
+
+/* Keep the entire recent chip (including border) inside a row with real vertical room. */
+.recent-strip { height: auto; min-height: 48px; }
+.recent-chips { min-height: 48px; padding-block: 2px; box-sizing: border-box; }
+.recent-more { height: 44px; min-height: 44px; line-height: normal; }
+/* The visible split control and its overlay occupy exactly the same hit area. */
+.credit-control .mode-control.single { min-width: 0; }
+.credit-control .mode-control.single button.drop { width: 100%; min-width: 124px; }
+.credit-control .credit-lock-state { top: 2px; right: 3px; pointer-events: none; }
+@media (min-width: 401px) { .credit-control .mode-control.single button.drop { min-width: 172px; } }
+
+/* On a phone the song title begins just after the right-aligned position, regardless of the number of digits. */
+@media (max-width: 560px) {
+ .zone-song-list button:not(:has(> .row-meta)) { grid-template-columns: 30px minmax(0,1fr); }
+ .zone-song-list button:has(> .row-meta) { grid-template-columns: 30px minmax(0,1fr) auto; }
+ .zone-song-list button > b { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.35; }
+ .zone-song-list button > span { line-height: 1.35; }
+}
