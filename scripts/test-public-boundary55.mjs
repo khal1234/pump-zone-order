@@ -32,7 +32,7 @@ for(const alter of [
   assert.throws(()=>parsePublicContract(withHash(mutant),search),/허용되지 않은/);
 }
 assert.equal(Object.values(actual.finder.chartMeta).flatMap(Object.values).filter(m=>m.tags?.length).length,3297);
-assert.equal(Object.keys(actual.navIndex.alias).length,660);
+assert.equal(Object.keys(actual.navIndex.alias).length,664);
 assert.equal(Object.keys(actual.finder.pendingLevelPositions).length,10);
 
 const temp=await mkdtemp(resolve(tmpdir(),"finder-public55-"));

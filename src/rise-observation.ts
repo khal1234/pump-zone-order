@@ -22,9 +22,23 @@ const confirmed = [
   { title: "풀 미 업 (Feat. Monya)", position: 7, total: 29 },
 ];
 
+function hasCompleteObservedRise(contract: PublicContract, previous: string[]) {
+  if (!previous.length) return false;
+  return previous.every((title, index) => {
+    const rows = (contract.navIndex.cats[title] ?? []).filter(row => row.tile === riseZone);
+    return rows.length === 1 &&
+      rows[0].pos === index + 1 &&
+      rows[0].total === previous.length &&
+      rows[0].src === "실측";
+  });
+}
+
 function computeObservation(contract: PublicContract) {
   const previous = contract.finder.catSongs[riseZone];
   if (!previous) return undefined;
+  // Once the contract carries a complete cabinet-observed RISE VOL.1 order
+  // (every member 1..N marked "실측"), drop the legacy 4-song partial overlay.
+  if (hasCompleteObservedRise(contract, previous)) return undefined;
   const linked = riseLinkedTitles.filter(title =>
     contract.navIndex.chartsOf[title]?.length &&
     !contract.navIndex.series[title] &&

@@ -215,28 +215,65 @@ try {
     const result = spawnSync(process.execPath, [seal], { cwd, encoding: "utf8" });
     return { result, worker: readFileSync(resolve(dist, "sw.js"), "utf8") };
   }
-  pass("RISE observation attaches only to its own unchanged scope", () => {
+  pass("RISE observation drops overlay once all 29 songs are cabinet-observed and keeps legacy fallback guard", () => {
     const pointer = JSON.parse(readFileSync(resolve("public/data/current.json")));
     const contract = JSON.parse(readFileSync(resolve("public", pointer.dataUrl.slice(1))));
-    const original = riseObservation(contract);
+    const riseList = contract.finder.catSongs[riseZone];
+    assert.equal(riseList.length, 29);
+    assert.equal(riseList[0], "시니컬");
+    assert.equal(riseList[10], "트랜스미션");
+    assert.equal(riseList[24], "버닝 슈퍼노바 feat. neur6sia");
+    assert.deepEqual(riseList.slice(25), ["무제", "타임 원더러", "화이트메어", "이글 스트라이크"]);
+    assert.ok(riseList.every((title, i) => {
+      const rows = (contract.navIndex.cats[title] ?? []).filter(row => row.tile === riseZone);
+      return rows.length === 1 && rows[0].pos === i + 1 && rows[0].total === 29 && rows[0].src === "실측";
+    }));
+    // Complete cabinet-observed 29-song RISE contract supersedes the legacy 4-song overlay.
+    assert.equal(riseObservation(contract), undefined);
+    assert.equal(riseRows(contract, "normal"), undefined);
+    assert.equal(riseRows(contract, "all"), undefined);
+    // Partial/corrupted 29-song RISE contract must fail closed (unconfirmed, empty rows).
+    const brokenObserved = structuredClone(contract);
+    brokenObserved.navIndex.cats["트랜스미션"].find(row => row.tile === riseZone).src = "추정(RISE VOL.1 순서 · 기체 미실측)";
+    assert.equal(riseObservation(brokenObserved).total, null);
+    assert.deepEqual(riseRows(brokenObserved, "normal"), []);
+    // Legacy 25-song estimated contract still binds the 2026-12-28 4-song cabinet photo strictly to its scope.
+    const legacy = structuredClone(contract);
+    const legacyMembers = [
+      "시니컬", "라이즈 업 (feat. Miori Celesta)", "에르시타이트", "왕의 무덤",
+      "취낙원무", "불행의 여신", "풀 미 업 (Feat. Monya)", "앤티크 세레나데",
+      "위 러브 유어 스텝", "럭키 스타", "체스 앤드 체이스", "패스트리 믹스",
+      "버닝 슈퍼노바 feat. neur6sia", "갤럭틱 메트로놈", "언더 더 크리스마스 스타즈",
+      "러브 위치", "드롭 프론티어", "트랜스미션", "스카이바운드", "실라프즈",
+      "리인카네이트 인 “A”", "더 디컨스트럭션", "갤럭틱 터미너스",
+      "더 라스트 스탠드", "모리건",
+    ];
+    legacy.finder.catSongs[riseZone] = [...legacyMembers];
+    for (const [idx, title] of legacyMembers.entries()) {
+      legacy.navIndex.cats[title] = [{ tile: riseZone, pos: idx + 1, total: 25, src: "추정(RISE VOL.1 순서 · 기체 미실측)" }];
+    }
+    for (const title of ["무제", "타임 원더러", "화이트메어", "이글 스트라이크"]) {
+      delete legacy.navIndex.cats[title];
+    }
+    const original = riseObservation(legacy);
     assert.equal(original.total, 29);
     assert.equal(original.titles.length, 29);
-    assert.deepEqual(riseRows(contract, "normal").map(row => row.position), [4, 5, 6, 7]);
-    assert.deepEqual(riseRows(contract, "all"), []);
-    const unrelated = structuredClone(contract);
+    assert.deepEqual(riseRows(legacy, "normal").map(row => row.position), [4, 5, 6, 7]);
+    assert.deepEqual(riseRows(legacy, "all"), []);
+    const unrelated = structuredClone(legacy);
     unrelated.contentHash = "1".repeat(64);
     unrelated.finder.chartMeta["진공"].S19.tags = ["synthetic"];
     assert.deepEqual(riseObservation(unrelated), original);
-    const changedRows = structuredClone(contract);
+    const changedRows = structuredClone(legacy);
     changedRows.navIndex.cats["불행의 여신"].find(row => row.tile === riseZone).pos = 8;
     assert.equal(riseObservation(changedRows).total, null);
     assert.deepEqual(riseRows(changedRows, "normal"), []);
     assert.equal(riseObservation(changedRows).titles.length, 29);
-    const changedOrder = structuredClone(contract);
+    const changedOrder = structuredClone(legacy);
     changedOrder.finder.catSongs[riseZone].reverse();
     assert.equal(riseObservation(changedOrder).total, null);
     assert.deepEqual(riseRows(changedOrder, "all"), []);
-    const changedLinked = structuredClone(contract);
+    const changedLinked = structuredClone(legacy);
     changedLinked.navIndex.series["무제"] = { zone: "synthetic", pos: { all: 1 } };
     assert.equal(riseObservation(changedLinked).total, null);
     assert.ok(!riseObservation(changedLinked).titles.includes("무제"));
