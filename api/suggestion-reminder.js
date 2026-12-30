@@ -13,7 +13,7 @@ export default async function handler(request, response) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       username: "존 파인더 건의함",
-      content: `${manual ? "✅ 건의함 알림 연결 테스트 성공" : "📬 새 익명 건의 알림"}\n확인하지 않은 익명 건의가 **${blobs.length}건** 있어.\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
+      content: `${manual ? "✅ 건의함 알림 연결 테스트 성공" : "📬 미처리 익명 건의 정기 알림"}\n확인하지 않은 익명 건의가 **${blobs.length}건** 있어.\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
       allowed_mentions: { parse: [] },
     }),
   });
