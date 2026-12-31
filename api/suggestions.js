@@ -74,7 +74,7 @@ async function servePhoto(request, response, photoPath) {
     .send(bytes);
 }
 
-async function createSuggestion(request, response) {
+export async function createSuggestion(request, response, { listImpl = list, putImpl = put } = {}) {
   const body = typeof request.body === "string" ? JSON.parse(request.body || "{}") : (request.body || {});
   const rawMessage = typeof body.message === "string" ? body.message.trim() : "";
   if (body.website) return json(response, 400, { ok: false, error: "건의를 접수하지 못했습니다." });
@@ -90,7 +90,7 @@ async function createSuggestion(request, response) {
   if ((recent.get(client) || 0) > Date.now() - 60_000) return json(response, 429, { ok: false, error: "건의는 1분에 한 번 등록할 수 있습니다." });
   // 11-14 점검 — 위 Map 은 함수가 새로 뜨면 비어 도배를 못 막는다. 저장소에 남은 미처리 건의로 다시 잰다:
   //   미처리 MAX_OPEN 건이 차면 받지 않고, 마지막 건의가 GLOBAL_GAP_MS 안이면 누가 보냈든 잠깐 막는다(경로 앞 13자리가 접수 시각).
-  const { blobs: open } = await list({ prefix: `${PREFIX}open/`, limit: MAX_OPEN });
+  const { blobs: open } = await listImpl({ prefix: `${PREFIX}open/`, limit: MAX_OPEN });
   if (open.length >= MAX_OPEN) return json(response, 429, { ok: false, error: "건의함이 가득 찼습니다. 나중에 다시 보내 주세요." });
   const newest = Math.max(0, ...open.map((blob) => Number(blob.pathname.split("/").at(-1).slice(0, 13)) || 0));
   if (newest > Date.now() - GLOBAL_GAP_MS) return json(response, 429, { ok: false, error: "잠시 뒤 다시 보내 주세요." });
@@ -103,7 +103,7 @@ async function createSuggestion(request, response) {
   let photoPath = null;
   if (photoParsed) {
     photoPath = `${PHOTO_PREFIX}${nowTs}-${id}.${photoParsed.ext}`;
-    await put(photoPath, photoParsed.buffer, {
+    await putImpl(photoPath, photoParsed.buffer, {
       access: "private",
       contentType: photoParsed.mimeType,
       addRandomSuffix: false,
@@ -204,7 +204,7 @@ async function createSuggestion(request, response) {
   };
 
   const pathname = `${PREFIX}${status}/${nowTs}-${id}.json`;
-  await put(pathname, JSON.stringify(record), { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true });
+  await putImpl(pathname, JSON.stringify(record), { access: "private", contentType: "application/json", addRandomSuffix: false, allowOverwrite: true });
 
   // 익명 응답에는 LLM이 읽은 미검증 문자열(rawTitle 등)을 반사하지 않는다(상세 내역은 관리자 전용 Blob에만 저장).
   const publicAi = aiMeta ? {

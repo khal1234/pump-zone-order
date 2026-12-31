@@ -1,4 +1,8 @@
+// Discord delivery is paused by the owner. Keep the existing webhook configuration for a future explicit re-enable.
+export const DISCORD_NOTIFICATIONS_ENABLED = false;
+
 export async function sendDiscordNotification({ username = "존 파인더 AI", content, fetchImpl = fetch }) {
+  if (!DISCORD_NOTIFICATIONS_ENABLED) return { ok: false, skipped: true, reason: "disabled" };
   const webhook = process.env.DISCORD_SUGGESTION_WEBHOOK;
   if (!webhook) return { ok: false, skipped: true };
   try {

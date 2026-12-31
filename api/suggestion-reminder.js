@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { get, list, put } from "@vercel/blob";
 import { isAdmin, json } from "./_auth.js";
+import { DISCORD_NOTIFICATIONS_ENABLED } from "./_lib/discord.js";
 
 export const REMINDER_STATE = "notifications/suggestion-reminder.json";
 
@@ -45,14 +46,20 @@ function writeState(blobClient, state, previousEtag) {
   });
 }
 
-export function createReminderHandler({ blobClient = { get, list, put }, fetchImpl = fetch, now = Date.now } = {}) {
+export function createReminderHandler({ blobClient = { get, list, put }, fetchImpl = fetch, now = Date.now, notificationsEnabled = DISCORD_NOTIFICATIONS_ENABLED } = {}) {
   return async function handler(request, response) {
     const scheduled = request.method === "GET" && process.env.CRON_SECRET && request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
     const manual = request.method === "POST" && isAdmin(request);
-    if (!scheduled && !manual) return json(response, 401, { ok: false });
+    const adminRead = request.method === "GET" && isAdmin(request);
+    if (!scheduled && !manual && !adminRead) return json(response, 401, { ok: false });
 
     try {
       const pending = await pendingVersions(blobClient);
+      if (adminRead) return json(response, 200, { ok: true, pending: pending.length, versions: pending, notificationsEnabled });
+      if (!notificationsEnabled) {
+        if (manual) return json(response, 410, { ok: false, error: "Discord 알림 발송이 중단됐습니다.", sent: false, disabled: true });
+        return json(response, 200, { ok: true, sent: false, disabled: true, pending: pending.length });
+      }
       const state = scheduled ? await readState(blobClient) : null;
       const notified = new Set(state?.notified || []);
       const newPending = pending.filter(version => !notified.has(version)).length;

@@ -152,7 +152,10 @@ check("short suggestions can be submitted immediately", feedbackSource.includes(
 check("admin retries eventually consistent suggestion list", feedbackSource.includes("attempt < 3") && feedbackSource.includes("새 건의 반영을 확인하고 있습니다"));
 check("private inbox supports done and delete", feedbackSource.includes('status === "open" ? "done" : "open"') && feedbackSource.includes('method: "DELETE"'));
 check("daily reminder omits suggestion body", reminderSource.includes("새로 확인할 건의") && !reminderSource.includes("blob.message"));
-check("admin can test Discord without exposing webhook", feedbackSource.includes("Discord 알림 테스트") && reminderSource.includes('request.method === "POST" && isAdmin(request)'));
+check("Discord delivery controls are removed from the admin screen", !feedbackSource.includes("Discord 알림 테스트") && reminderSource.includes('const adminRead = request.method === "GET" && isAdmin(request)'));
+const discordSource = await readFile(resolve("api/_lib/discord.js"), "utf8");
+const vercelConfig = JSON.parse(await readFile(resolve("vercel.json"), "utf8"));
+check("Discord delivery is disabled and reminder cron retired, notice watcher remains", discordSource.includes("DISCORD_NOTIFICATIONS_ENABLED = false") && !vercelConfig.crons.some(c => c.path === "/api/suggestion-reminder") && vercelConfig.crons.some(c => c.path === "/api/notice-watch"));
 // 공유 링크가 크레딧 상태를 들고 오고(세션 오버라이드), 기기 저장값은 덮어쓰지 않는다.
 check("deep links carry credit state without overwriting saved settings",
   appSource.includes("function readCreditLink") && appSource.includes('params.get("mode")') && appSource.includes('params.get("hearts")')

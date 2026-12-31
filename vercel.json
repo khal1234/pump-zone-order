@@ -12,10 +12,6 @@
   },
   "crons": [
     {
-      "path": "/api/suggestion-reminder",
-      "schedule": "0 0 * * *"
-    },
-    {
       "path": "/api/notice-watch",
       "schedule": "0 3 * * *"
     }

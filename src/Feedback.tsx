@@ -119,7 +119,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
     return (
       <div className="feedback-success">
         <b>건의를 남겼습니다.</b>
-        <p>{aiResult?.reason || "내용은 관리자만 볼 수 있습니다. 새로 확인할 건의는 다음 정기 알림으로 전달됩니다."}</p>
+        <p>{aiResult?.reason || "내용은 관리자만 볼 수 있습니다. 관리자가 건의함에서 확인합니다."}</p>
         <button onClick={onClose}>닫기</button>
       </div>
     );
@@ -261,15 +261,6 @@ export function FeedbackAdmin({ onClose }: { onClose(): void }) {
     setPatches([]);
   }
 
-  async function testDiscord() {
-    try {
-      setError("");
-      setNotice("");
-      const result = await api("/api/suggestion-reminder", { method: "POST" });
-      setNotice(`Discord로 테스트 알림을 보냈습니다. 현재 미처리 ${result.pending}건입니다.`);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Discord 알림을 보내지 못했습니다."); }
-  }
-
   return <DialogShell title="건의 관리" eyebrow="ADMIN ONLY" onClose={onClose} wide>
     {authenticated === null ? <p className="feedback-loading">로그인 상태를 확인하고 있습니다…</p> : !authenticated ?
       <form onSubmit={(event) => void login(event)}><div className="private-notice"><b>관리자 전용 화면</b><p>관리자 암호는 서버에서만 확인하고 브라우저에는 저장하지 않습니다.</p></div><label htmlFor="admin-password">관리자 암호</label><input id="admin-password" className="admin-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoFocus required /><div className="feedback-actions"><span></span><button type="submit">로그인</button></div>{error && <p className="feedback-error" role="alert">{error}</p>}</form> :
@@ -278,7 +269,6 @@ export function FeedbackAdmin({ onClose }: { onClose(): void }) {
           <p>미처리 {suggestions.filter((row) => row.status === "open").length}건 · 전체 {suggestions.length}건 · 활성 패치 {patches.length}건</p>
           <div>
             <button onClick={() => void checkNotice()} disabled={checkingNotice}>{checkingNotice ? "확인 중…" : "공지 업데이트 확인"}</button>
-            <button onClick={() => void testDiscord()}>Discord 알림 테스트</button>
             <button onClick={() => void logout()}>로그아웃</button>
           </div>
         </div>
