@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-12-30",
+  "zone": "RISE VOL.1",
+  "rows": [
+    {
+      "position": 1,
+      "id": "xs-rise-0001",
+      "title": "시니컬"
+    },
+    {
+      "position": 2,
+      "id": "xs-rise-0002",
+      "title": "라이즈 업 (feat. Miori Celesta)"
+    },
+    {
+      "position": 3,
+      "id": "xs-rise-0003",
+      "title": "에르시타이트"
+    },
+    {
+      "position": 4,
+      "id": "xs-rise-0004",
+      "title": "왕의 무덤"
+    },
+    {
+      "position": 5,
+      "id": "xs-rise-0005",
+      "title": "취낙원무"
+    },
+    {
+      "position": 6,
+      "id": "xs-rise-0006",
+      "title": "불행의 여신"
+    },
+    {
+      "position": 7,
+      "id": "xs-rise-0007",
+      "title": "풀 미 업 (Feat. Monya)"
+    },
+    {
+      "position": 8,
+      "id": "xs-rise-0008",
+      "title": "앤티크 세레나데"
+    },
+    {
+      "position": 9,
+      "id": "xs-rise-0009",
+      "title": "위 러브 유어 스텝"
+    },
+    {
+      "position": 10,
+      "id": "xs-rise-0010",
+      "title": "럭키 스타"
+    },
+    {
+      "position": 11,
+      "id": "xs-rise-0018",
+      "title": "트랜스미션"
+    },
+    {
+      "position": 12,
+      "id": "xs-rise-0011",
+      "title": "체스 앤드 체이스"
+    },
+    {
+      "position": 13,
+      "id": "xs-rise-0020",
+      "title": "실라프즈"
+    },
+    {
+      "position": 14,
+      "id": "xs-rise-0012",
+      "title": "패스트리 믹스"
+    },
+    {
+      "position": 15,
+      "id": "xs-rise-0016",
+      "title": "러브 위치"
+    },
+    {
+      "position": 16,
+      "id": "xs-rise-0014",
+      "title": "갤럭틱 메트로놈"
+    },
+    {
+      "position": 17,
+      "id": "xs-rise-0015",
+      "title": "언더 더 크리스마스 스타즈"
+    },
+    {
+      "position": 18,
+      "id": "xs-rise-0019",
+      "title": "스카이바운드"
+    },
+    {
+      "position": 19,
+      "id": "xs-rise-0017",
+      "title": "드롭 프론티어"
+    },
+    {
+      "position": 20,
+      "id": "xs-rise-0025",
+      "title": "모리건"
+    },
+    {
+      "position": 21,
+      "id": "xs-rise-0023",
+      "title": "갤럭틱 터미너스"
+    },
+    {
+      "position": 22,
+      "id": "xs-rise-0024",
+      "title": "더 라스트 스탠드"
+    },
+    {
+      "position": 23,
+      "id": "xs-rise-0022",
+      "title": "더 디컨스트럭션"
+    },
+    {
+      "position": 24,
+      "id": "xs-rise-0021",
+      "title": "리인카네이트 인 “A”"
+    },
+    {
+      "position": 25,
+      "id": "xs-rise-0013",
+      "title": "버닝 슈퍼노바 feat. neur6sia"
+    },
+    {
+      "position": 26,
+      "id": "xs-p2-0015",
+      "title": "무제"
+    },
+    {
+      "position": 27,
+      "id": "xs-p2-0024",
+      "title": "타임 원더러"
+    },
+    {
+      "position": 28,
+      "id": "xs-p2-0019",
+      "title": "화이트메어"
+    },
+    {
+      "position": 29,
+      "id": "xs-p2-0023",
+      "title": "이글 스트라이크"
+    }
+  ]
+}

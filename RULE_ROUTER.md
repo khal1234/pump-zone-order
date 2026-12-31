@@ -39,7 +39,7 @@
 
 | 단계 | 경로 / 명령 |
 |---|---|
-| 빌드 차단 시험 | `scripts/test-site.mjs` (+ `test-feedback-api.mjs` · `test-ai-pipeline.mjs`) — `npm run check` 가 `test` → `build`. 하나라도 실패하면 배포 금지. |
+| 빌드 차단 시험 | `scripts/test-site.mjs` 등의 `npm run check` (`test` → `build` → 모바일 증거 검사). RISE 실측 기준 `scripts/rise-observed29.json`을 빌드와 실제 위치 동선에서 독립 대조하고 `scripts/test-ux-evidence.py --verify`로 검사 ID·번들 재확인. 실패하면 배포 금지. |
 | SW 자동 갱신 | `public/sw.js` `SW_VERSION` 범프(+ `?build=` 캐시 이름). `src/main.tsx` 가 `updatefound` · `controllerchange` 에서 1회 새로고침. |
 | 배포 | `main` push → Vercel Production `success` → 라이브 `version.json` · `/sw.js` 버전 확인 → Playwright `390×844`. |
 | 화면 불변식 | 곡 상세 한 화면(390×844) · 콘솔 오류 0 · 가로 넘침 0 · `localStorage` 만 사용. |

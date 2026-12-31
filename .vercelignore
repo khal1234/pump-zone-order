@@ -5,3 +5,5 @@ node_modules/
 *.tsbuildinfo
 scripts/fixtures/
 scripts/test-*
+.position-ux-receipt.json
+.position-ux-receipt-*.tmp

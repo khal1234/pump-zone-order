@@ -8,11 +8,14 @@ from urllib.parse import urlencode, urlsplit
 import json
 import mimetypes
 import re
+import sys
 
 from playwright.sync_api import expect, sync_playwright, Error as BrowserError
 
 
 ROOT = Path(__file__).resolve().parents[1] / 'dist'
+CASES = []
+POSITION_DETAILS = {}
 POINTER = json.loads((ROOT / 'data/current.json').read_text(encoding='utf-8'))
 RAW = (ROOT / POINTER['dataUrl'].lstrip('/')).read_text(encoding='utf-8').strip()
 BODY = '{' + RAW.split(',', 1)[1]
@@ -207,26 +210,97 @@ def partial_shell(context,site):
     print('PASS partial new shell with missing JS keeps existing sealed UI usable',flush=True)
 
 
-def main():
+def run_case(case_id, action):
+    try:
+        action()
+    except Exception:
+        CASES.append({'id':case_id,'status':'fail'})
+        raise
+    CASES.append({'id':case_id,'status':'pass'})
+
+
+def position_case(case_id, passed, detail):
+    CASES.append({'id':case_id,'status':'pass' if passed else 'fail'})
+    POSITION_DETAILS[case_id]=detail
+
+
+def observed_rise(context,site):
+    # This fixture comes from cabinet observation, not the candidate contract.
+    fixture=json.loads(Path(__file__).with_name('rise-observed29.json').read_text(encoding='utf-8'))
+    rows=fixture['rows'];target,neighbor=rows[8:10];total=len(rows)
+    contract=json.loads(RAW)
+    ids={song['title']:song['id'] for song in contract['songs']}
+    position_case('rise.catalog.ids',all(ids.get(row['title'])==row['id'] for row in rows),
+                  {'count':total,'target':ids.get(target['title']),'neighbor':ids.get(neighbor['title'])})
+    page=context.new_page();page.goto(site)
+    control=credit(page);mode=control.get_attribute('data-mode');hearts=control.locator('.heart-count').inner_text()
+    position_case('rise.home.normal4',mode=='normal' and hearts=='4/4',{'mode':mode,'hearts':hearts})
+    choose(page,target['title'],target['title'])
+    title=page.locator('.detail-head h2').inner_text()
+    position_case('rise.search.title',title==target['title'],title)
+
+    def category_button():
+        button=page.locator('.route-options button').filter(has_text=fixture['zone'])
+        expect(button).to_have_count(1)
+        return button
+
+    def card_position(button):
+        match=re.search(r'(\d+)\s*/\s*(\d+)',button.inner_text())
+        return [int(match[1]),int(match[2])] if match else None
+
+    location=category_button();position=card_position(location)
+    position_case('rise.detail.position',position==[target['position'],total],position)
+    location.tap();page.locator('.zone-song-list [data-mark]').wait_for()
+    actual=page.locator('.zone-song-list button').evaluate_all('''(buttons,total)=>{
+        const start=buttons.findIndex(button=>button.hasAttribute('data-first'));
+        return buttons.slice(start,start+total).map(button=>[Number(button.querySelector('b').textContent),button.querySelector('span').textContent]);
+    }''',total)
+    expected=[[row['position'],row['title']] for row in rows]
+    position_case('rise.category.sequence',actual==expected,actual)
+    marked=page.locator('.zone-song-list [data-mark]')
+    mark=[int(marked.locator('b').inner_text()),marked.locator('span').inner_text()]
+    position_case('rise.category.mark',mark==[target['position'],target['title']],mark)
+    page.locator('.zone-song-list button').filter(has=page.locator('span',has_text=re.compile('^'+re.escape(neighbor['title'])+'$'))).nth(1).tap()
+    page.locator('.detail-view').wait_for();position=card_position(category_button());title=page.locator('.detail-head h2').inner_text()
+    position_case('rise.neighbor.detail',title==neighbor['title'] and position==[neighbor['position'],total],{'title':title,'position':position})
+    assert all(row['status']=='pass' for row in CASES if row['id'].startswith('rise.')),POSITION_DETAILS
+    print('PASS observed RISE: 29 ordered positions, search, detail, marker and neighbor',flush=True)
+
+
+def cold_offline(context,site):
+    context.set_offline(True);first=context.new_page()
+    try:
+        first.goto(site,timeout=5000)
+        assert not first.locator('.search-box input').count(),'cold offline unexpectedly claimed a saved catalog'
+    except BrowserError as error:
+        assert 'ERR_INTERNET_DISCONNECTED' in str(error) or 'ERR_CONNECTION' in str(error),str(error)
+    print('PASS first visit offline has no saved catalog',flush=True)
+
+
+def main(rise_only=False):
     with serve() as site,sync_playwright() as pw:
         browser=pw.chromium.launch(channel='msedge',headless=True,args=['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--proxy-server=127.0.0.1:1','--proxy-bypass-list=127.0.0.1'])
         try:
-            for w,h in [(320,560),(390,640),(390,844)]:
-                with browser.new_context(viewport={'width':w,'height':h},has_touch=True,is_mobile=True) as context:
-                    scenario(context,site,w,h)
-            with browser.new_context(viewport={'width':390,'height':640},has_touch=True,is_mobile=True) as context:
-                cache_test(context,site)
-            with browser.new_context(viewport={'width':390,'height':640},has_touch=True,is_mobile=True) as context:
-                partial_shell(context,site)
-            with browser.new_context(viewport={'width':320,'height':560},has_touch=True,is_mobile=True) as context:
-                context.set_offline(True);first=context.new_page()
-                try:
-                    first.goto(site,timeout=5000)
-                    assert not first.locator('.search-box input').count(),'cold offline unexpectedly claimed a saved catalog'
-                except BrowserError as error:
-                    assert 'ERR_INTERNET_DISCONNECTED' in str(error) or 'ERR_CONNECTION' in str(error),str(error)
-                print('PASS first visit offline has no saved catalog',flush=True)
+            if not rise_only:
+                for w,h in [(320,560),(390,640),(390,844)]:
+                    with browser.new_context(viewport={'width':w,'height':h},has_touch=True,is_mobile=True) as context:
+                        run_case(f'mobile.{w}x{h}',lambda:scenario(context,site,w,h))
+                with browser.new_context(viewport={'width':390,'height':640},has_touch=True,is_mobile=True) as context:
+                    run_case('offline.atomic-pair',lambda:cache_test(context,site))
+                with browser.new_context(viewport={'width':390,'height':640},has_touch=True,is_mobile=True) as context:
+                    run_case('offline.partial-shell',lambda:partial_shell(context,site))
+                with browser.new_context(viewport={'width':320,'height':560},has_touch=True,is_mobile=True) as context:
+                    run_case('offline.cold',lambda:cold_offline(context,site))
+            STATE.update(other=False,contract_fail=False,override_fail=False,patches=[],bad_shell=False)
+            with browser.new_context(viewport={'width':390,'height':640},has_touch=True,is_mobile=True,service_workers='block') as context:
+                observed_rise(context,site)
         finally: browser.close()
 
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    try:
+        if sys.argv[1:] not in ([],['--rise-only']):raise ValueError('Unknown test option')
+        main(rise_only=sys.argv[1:]==['--rise-only'])
+    finally:
+        print('PUMP_CASES='+json.dumps(CASES,ensure_ascii=False),flush=True)
+        print('PUMP_POSITION_DETAILS='+json.dumps(POSITION_DETAILS,ensure_ascii=False),flush=True)

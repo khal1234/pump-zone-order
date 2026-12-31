@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { sha } from "./public-data-integrity.mjs";
 import { riseObservation, riseRows, riseZone } from "../src/rise-observation.ts";
+import { assertObservedRise } from "./observed-rise.mjs";
 
 const sync = fileURLToPath(new URL("./sync-site-data.mjs", import.meta.url));
 const seal = fileURLToPath(new URL("./seal-offline.mjs", import.meta.url));
@@ -277,6 +278,32 @@ try {
     changedLinked.navIndex.series["무제"] = { zone: "synthetic", pos: { all: 1 } };
     assert.equal(riseObservation(changedLinked).total, null);
     assert.ok(!riseObservation(changedLinked).titles.includes("무제"));
+  });
+  pass("independent RISE observations reject a coherent same-count position swap", () => {
+    const pointer = JSON.parse(readFileSync(resolve("public/data/current.json")));
+    const contract = JSON.parse(readFileSync(resolve("public", pointer.dataUrl.slice(1))));
+    assert.doesNotThrow(() => assertObservedRise(contract));
+
+    // Keep IDs, membership, count, positions and evidence grade internally coherent.
+    // The independent fixture must still reject this swapped real order.
+    const swapped = structuredClone(contract);
+    const list = swapped.finder.catSongs[riseZone];
+    [list[8], list[9]] = [list[9], list[8]];
+    for (const i of [8, 9]) {
+      swapped.navIndex.cats[list[i]].find(row => row.tile === riseZone).pos = i + 1;
+    }
+    assert.equal(riseObservation(swapped), undefined);
+    assert.throws(() => assertObservedRise(swapped), /RISE 실측 순번 9 불일치/);
+
+    const wrongId = structuredClone(contract);
+    wrongId.songs.find(song => song.title === list[8]).id = "wrong-stable-id";
+    assert.throws(() => assertObservedRise(wrongId), /RISE 실측 곡 ID 불일치/);
+    const wrongTotal = structuredClone(contract);
+    wrongTotal.navIndex.cats[list[8]].find(row => row.tile === riseZone).total = 30;
+    assert.throws(() => assertObservedRise(wrongTotal), /RISE 실측 위치·분모·근거 불일치/);
+    const wrongGrade = structuredClone(contract);
+    wrongGrade.navIndex.cats[list[8]].find(row => row.tile === riseZone).src = "추정";
+    assert.throws(() => assertObservedRise(wrongGrade), /RISE 실측 위치·분모·근거 불일치/);
   });
   pass("valid production build sealed", () => {
     const { result, worker } = sealFixture("goodseal");
