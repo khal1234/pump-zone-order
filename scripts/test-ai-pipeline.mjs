@@ -319,7 +319,7 @@ const fallbackContract = await loadServerContract({
 clearContractCache();
 check("loadServerContract falls back to HTTP CDN on ENOENT", fallbackContract.contentHash === "mock-hash-1" && fallbackUrls.length === 2);
 
-// 7) 정적 전수 검사: addRandomSuffix: false 인 모든 put() 호출에 allowOverwrite: true 필수
+// 7) 고정 경로 put은 명시적 덮어쓰기 또는 검증된 조건부 최초 생성/갱신이어야 한다.
 const apiFiles = [];
 for (const dir of ["api", "api/_lib"]) {
   const entries = await readdir(resolve(dir), { withFileTypes: true });
@@ -332,12 +332,15 @@ for (const rel of apiFiles) {
   const src = await readFile(resolve(rel), "utf8");
   const blocks = src.match(/put\([\s\S]{0,420}?addRandomSuffix:\s*false[\s\S]{0,120}?\}/g) || [];
   for (const block of blocks) {
-    if (!/allowOverwrite:\s*true/.test(block)) {
+    const conditionalReminder = rel.replace(/\\/g, "/") === "api/suggestion-reminder.js" &&
+      block.includes("REMINDER_STATE") && /allowOverwrite:\s*Boolean\(previousEtag\)/.test(block) &&
+      /ifMatch:\s*previousEtag\s*\|\|\s*undefined/.test(block);
+    if (!/allowOverwrite:\s*true/.test(block) && !conditionalReminder) {
       missingOverwrite.push(`${rel}: ${block.replace(/\s+/g, " ").slice(0, 80)}`);
     }
   }
 }
-check("all api put() calls with addRandomSuffix:false set allowOverwrite:true", missingOverwrite.length === 0);
+check("fixed-path blob writes are explicit or revision-conditional", missingOverwrite.length === 0);
 
 // 8) 보안 회귀: 사진 전용 프롬프트(userNote 미포함) + maxOutputTokens 설정 + pending_review 무반사 응답
 let capturedBody = null;

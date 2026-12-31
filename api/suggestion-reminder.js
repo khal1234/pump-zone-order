@@ -1,22 +1,100 @@
-import { list } from "@vercel/blob";
-import { isAdmin } from "./_auth.js";
+import { createHash } from "node:crypto";
+import { get, list, put } from "@vercel/blob";
+import { isAdmin, json } from "./_auth.js";
 
-export default async function handler(request, response) {
-  const scheduled = request.method === "GET" && process.env.CRON_SECRET && request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
-  const manual = request.method === "POST" && isAdmin(request);
-  if (!scheduled && !manual) return response.status(401).json({ ok: false });
-  const { blobs } = await list({ prefix: "suggestions/open/", limit: 200 });
-  if (!blobs.length && scheduled) return response.status(200).json({ ok: true, sent: false, pending: 0 });
-  if (!process.env.DISCORD_SUGGESTION_WEBHOOK) return response.status(503).json({ ok: false, error: "Discord webhook is not configured" });
-  const discord = await fetch(process.env.DISCORD_SUGGESTION_WEBHOOK, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username: "존 파인더 건의함",
-      content: `${manual ? "✅ 건의함 알림 연결 테스트 성공" : "📬 미처리 익명 건의 정기 알림"}\n확인하지 않은 익명 건의가 **${blobs.length}건** 있어.\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
-      allowed_mentions: { parse: [] },
-    }),
-  });
-  if (!discord.ok) return response.status(502).json({ ok: false, error: "Discord notification failed" });
-  return response.status(200).json({ ok: true, sent: true, pending: blobs.length });
+export const REMINDER_STATE = "notifications/suggestion-reminder.json";
+
+export function pendingFingerprint(blob) {
+  if (!blob.etag) throw new Error("Suggestion version missing");
+  return createHash("sha256").update(`${blob.pathname}\n${blob.etag}`).digest("hex");
 }
+
+async function pendingVersions(blobClient) {
+  const versions = new Set();
+  let cursor;
+  do {
+    const page = await blobClient.list({ prefix: "suggestions/open/", limit: 200, cursor });
+    for (const blob of page.blobs) {
+      if (/^suggestions\/open\/\d{13}-[0-9a-f-]{36}\.json$/.test(blob.pathname)) {
+        versions.add(pendingFingerprint(blob));
+      }
+    }
+    cursor = page.hasMore ? page.cursor : undefined;
+    if (page.hasMore && !cursor) throw new Error("Incomplete suggestion list");
+  } while (cursor);
+  return [...versions].sort();
+}
+
+async function readState(blobClient) {
+  const result = await blobClient.get(REMINDER_STATE, { access: "private", useCache: false });
+  if (!result) return { notified: [], leaseUntil: 0, etag: null };
+  if (!result.stream || !result.blob?.etag) throw new Error("Reminder state unavailable");
+  const state = await new Response(result.stream).json();
+  if (state.schemaVersion !== 1 || !Array.isArray(state.notified) ||
+      !state.notified.every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ||
+      !Number.isSafeInteger(state.leaseUntil) || state.leaseUntil < 0) {
+    throw new Error("Invalid reminder state");
+  }
+  return { notified: state.notified, leaseUntil: state.leaseUntil, etag: result.blob.etag };
+}
+
+function writeState(blobClient, state, previousEtag) {
+  return blobClient.put(REMINDER_STATE, JSON.stringify({ schemaVersion: 1, ...state }), {
+    access: "private", contentType: "application/json", addRandomSuffix: false,
+    allowOverwrite: Boolean(previousEtag), ifMatch: previousEtag || undefined,
+  });
+}
+
+export function createReminderHandler({ blobClient = { get, list, put }, fetchImpl = fetch, now = Date.now } = {}) {
+  return async function handler(request, response) {
+    const scheduled = request.method === "GET" && process.env.CRON_SECRET && request.headers.authorization === `Bearer ${process.env.CRON_SECRET}`;
+    const manual = request.method === "POST" && isAdmin(request);
+    if (!scheduled && !manual) return json(response, 401, { ok: false });
+
+    try {
+      const pending = await pendingVersions(blobClient);
+      const state = scheduled ? await readState(blobClient) : null;
+      const notified = new Set(state?.notified || []);
+      const newPending = pending.filter(version => !notified.has(version)).length;
+      if (scheduled && state.leaseUntil > now()) {
+        return json(response, 200, { ok: true, sent: false, pending: pending.length, newPending, inProgress: true });
+      }
+      if (scheduled && !newPending) {
+        if (state.etag && (state.notified.length !== pending.length || state.leaseUntil)) {
+          await writeState(blobClient, { notified: pending, leaseUntil: 0 }, state.etag);
+        }
+        return json(response, 200, { ok: true, sent: false, pending: pending.length, newPending: 0 });
+      }
+      if (!process.env.DISCORD_SUGGESTION_WEBHOOK) return json(response, 503, { ok: false, error: "Discord webhook is not configured" });
+
+      // Claim the snapshot before posting so overlapping cron invocations cannot both send it.
+      const claim = scheduled ? await writeState(blobClient, {
+        notified: state.notified, leaseUntil: now() + 10 * 60_000,
+      }, state.etag) : null;
+      const content = manual
+        ? `✅ 건의함 알림 연결 테스트 성공\n미처리 익명 건의가 **${pending.length}건** 있어.`
+        : `📬 새로 확인할 익명 건의 안내\n새로 확인할 건의 **${newPending}건** · 전체 미처리 **${pending.length}건**`;
+      try {
+        const discord = await fetchImpl(process.env.DISCORD_SUGGESTION_WEBHOOK, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: "존 파인더 건의함",
+            content: `${content}\nhttps://pump-zone-order.vercel.app/?admin=feedback`,
+            allowed_mentions: { parse: [] },
+          }),
+        });
+        if (!discord.ok) throw new Error("Discord notification failed");
+      } catch {
+        if (claim) await writeState(blobClient, { notified: state.notified, leaseUntil: 0 }, claim.etag);
+        return json(response, 502, { ok: false, error: "Discord notification failed" });
+      }
+      if (claim) await writeState(blobClient, { notified: pending, leaseUntil: 0 }, claim.etag);
+      return json(response, 200, { ok: true, sent: true, pending: pending.length, ...(scheduled ? { newPending } : {}) });
+    } catch {
+      return json(response, 503, { ok: false, error: "Suggestion reminder state unavailable" });
+    }
+  };
+}
+
+export default createReminderHandler();

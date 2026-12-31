@@ -119,7 +119,7 @@ export function FeedbackDialog({ onClose }: { onClose(): void }) {
     return (
       <div className="feedback-success">
         <b>건의를 남겼습니다.</b>
-        <p>{aiResult?.reason || "내용은 관리자만 볼 수 있습니다. 확인이 필요한 건의는 매일 한 번 알림으로 전달됩니다."}</p>
+        <p>{aiResult?.reason || "내용은 관리자만 볼 수 있습니다. 새로 확인할 건의는 다음 정기 알림으로 전달됩니다."}</p>
         <button onClick={onClose}>닫기</button>
       </div>
     );
